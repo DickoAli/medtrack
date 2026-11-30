@@ -82,10 +82,15 @@ export default function SuperAdmin({ session, profile }) {
       return
     }
     setResetting(demande.id)
-    await supabase.rpc('reset_user_password_by_email', {
+    const { error } = await supabase.rpc('reset_user_password_by_email', {
       user_email: demande.email,
       new_password: newPassword
     })
+    if (error) {
+      setResetting(null)
+      alert('Le mot de passe n\'a pas été changé : ' + error.message)
+      return
+    }
     await supabase.from('demandes_reset').update({ statut: 'traite' }).eq('id', demande.id)
     setResetting(null)
     setNewPassword('')
