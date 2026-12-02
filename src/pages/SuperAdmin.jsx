@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import { createAccount } from '../createAccount'
 import GestionAgences from './GestionAgences'
 import Fichiers from './Fichiers'
 
@@ -104,20 +105,14 @@ export default function SuperAdmin({ session, profile }) {
       return
     }
     setSavingLabo(true)
-    const { data: authData, error } = await supabase.auth.signUp({
+    const { error } = await createAccount({
+      role: 'client_labo',
       email: laboForm.email,
-      password: laboForm.password
+      password: laboForm.password,
+      agence_id: laboForm.agence_id,
+      laboratory_id: laboForm.laboratoire_id,
     })
-    if (error) { alert('Erreur: ' + error.message); setSavingLabo(false); return }
-    if (authData.user) {
-      await supabase.from('profiles').insert({
-        id: authData.user.id,
-        role: 'client_labo',
-        agence_id: laboForm.agence_id,
-        laboratory_id: laboForm.laboratoire_id,
-        actif: true
-      })
-    }
+    if (error) { alert('Erreur : ' + error); setSavingLabo(false); return }
     setSavingLabo(false)
     setShowLaboForm(false)
     setLaboForm({ email: '', password: '', laboratoire_id: '', agence_id: '' })
@@ -133,26 +128,14 @@ export default function SuperAdmin({ session, profile }) {
     }
     setSavingCm(true)
 
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email: cmForm.email, password: cmForm.password
-    })
-    if (authError) { alert('Erreur : ' + authError.message); setSavingCm(false); return }
-    if (!authData.user) { alert('Erreur : compte non créé'); setSavingCm(false); return }
-
-    // Fiche d'identité — sommet de la hiérarchie, aucun country_manager_id au-dessus
-    const { data: newManager, error: errManager } = await supabase.from('managers').insert({
+    const { error } = await createAccount({
+      role: 'country_manager',
+      email: cmForm.email,
+      password: cmForm.password,
       agence_id: cmForm.agence_id,
-      nom: cmForm.nom, prenom: cmForm.prenom,
-      telephone: cmForm.telephone || null, email: cmForm.email,
-      statut: 'actif', country_manager_id: null
-    }).select().single()
-    if (errManager) { alert('Erreur création fiche : ' + errManager.message); setSavingCm(false); return }
-
-    const { error: errProfile } = await supabase.from('profiles').insert({
-      id: authData.user.id, role: 'country_manager',
-      agence_id: cmForm.agence_id, manager_id: newManager.id, actif: true
+      nom: cmForm.nom, prenom: cmForm.prenom, telephone: cmForm.telephone,
     })
-    if (errProfile) { alert('Erreur : ' + errProfile.message); setSavingCm(false); return }
+    if (error) { alert('Erreur : ' + error); setSavingCm(false); return }
 
     setSavingCm(false)
     setShowCmForm(false)

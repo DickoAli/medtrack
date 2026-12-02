@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import { createAccount } from '../createAccount'
 
 // Cascade stricte : chaque rôle ne peut créer QUE le rôle juste en dessous,
 // et le rattachement se fait automatiquement à soi-même — jamais un choix libre.
@@ -103,42 +104,18 @@ export default function GestionComptes({ onBack, profile }) {
     if (creatableRole === 'manager' && (!form.nom || !form.prenom)) { alert('Nom et prénom obligatoires'); return }
     setSaving(true)
 
-    const { data: authData, error: authError } = await supabase.auth.signUp({
-      email: form.email, password: form.password
+    // Création côté serveur : la fonction vérifie elle-même la hiérarchie
+    // et rattache automatiquement le nouveau compte à vous.
+    const { error } = await createAccount({
+      role: creatableRole,
+      email: form.email,
+      password: form.password,
+      nom: form.nom, prenom: form.prenom, telephone: form.telephone,
+      delegate_id: form.delegate_id || null,
+      territory_id: form.territory_id || null,
+      team_lead_id: form.team_lead_id || null,
     })
-    if (authError) { alert('Erreur : ' + authError.message); setSaving(false); return }
-    if (!authData.user) { alert('Erreur : compte non créé'); setSaving(false); return }
-
-    if (creatableRole === 'delegue') {
-      const { error } = await supabase.from('profiles').insert({
-        id: authData.user.id, role: 'delegue', agence_id: profile.agence_id, email: form.email,
-        delegate_id: form.delegate_id || null, actif: true
-      })
-      if (error) { alert('Erreur : ' + error.message); setSaving(false); return }
-
-      if (form.delegate_id) {
-        // Rattachement automatique à MOI — jamais un choix libre
-        const { error: errUpdate } = await supabase.from('delegates').update({
-          territory_id: form.territory_id || null,
-          manager_id: form.team_lead_id || null,
-          real_manager_id: myManagerId
-        }).eq('id', form.delegate_id)
-        if (errUpdate) { alert('Compte créé, mais erreur de rattachement : ' + errUpdate.message) }
-      }
-    } else if (creatableRole === 'manager') {
-      const { data: newManager, error: errManager } = await supabase.from('managers').insert({
-        agence_id: profile.agence_id, nom: form.nom, prenom: form.prenom,
-        telephone: form.telephone || null, email: form.email, statut: 'actif',
-        country_manager_id: myManagerId // rattachement automatique à MOI
-      }).select().single()
-      if (errManager) { alert('Erreur création fiche manager : ' + errManager.message); setSaving(false); return }
-
-      const { error: errProfile } = await supabase.from('profiles').insert({
-        id: authData.user.id, role: 'manager', agence_id: profile.agence_id, email: form.email,
-        manager_id: newManager.id, actif: true
-      })
-      if (errProfile) { alert('Erreur : ' + errProfile.message); setSaving(false); return }
-    }
+    if (error) { alert('Erreur : ' + error); setSaving(false); return }
 
     setSaving(false)
     setShowForm(false)

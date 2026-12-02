@@ -1,18 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
-import { createClient } from '@supabase/supabase-js'
-
-const supabaseSecondary = createClient(
-  import.meta.env.VITE_SUPABASE_URL,
-  import.meta.env.VITE_SUPABASE_ANON_KEY,
-  {
-    auth: {
-      storageKey: 'supabase-secondary',
-      autoRefreshToken: false,
-      persistSession: false
-    }
-  }
-)
+import { createAccount } from '../createAccount'
 
 export default function GestionAgences({ onBack, profile }) {
   const [agences, setAgences] = useState([])
@@ -68,6 +56,10 @@ export default function GestionAgences({ onBack, profile }) {
 
   const handleSave = async () => {
     if (!form.nom) { alert('Le nom de l\'agence est obligatoire'); return }
+    if (!editing && form.manager_email && (form.manager_password || '').length < 6) {
+      alert('Choisissez un mot de passe d\'au moins 6 caractères pour le compte responsable')
+      return
+    }
     setSaving(true)
 
     if (editing) {
@@ -91,22 +83,18 @@ export default function GestionAgences({ onBack, profile }) {
 
       if (!agenceData) { alert('Erreur lors de la création'); setSaving(false); return }
 
-      const { data: authData, error: authError } = await supabaseSecondary.auth.signUp({
-        email: form.manager_email,
-        password: form.manager_password || 'manager123',
-      })
-
-      if (authError) { alert('Erreur: ' + authError.message); setSaving(false); return }
-
-      if (authData.user) {
-        await supabase.from('profiles').insert({
-          id: authData.user.id,
+      // Compte responsable de l'agence, créé côté serveur (plus de mot de passe par défaut)
+      if (form.manager_email) {
+        const { error: accErr } = await createAccount({
           role: 'manager',
-          agence_id: agenceData.id
+          email: form.manager_email,
+          password: form.manager_password,
+          agence_id: agenceData.id,
         })
+        if (accErr) {
+          alert('Agence créée, mais le compte responsable n\'a pas pu être créé : ' + accErr)
+        }
       }
-
-      await supabaseSecondary.auth.signOut()
     }
 
     setSaving(false)
