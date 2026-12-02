@@ -96,7 +96,7 @@ export default function SuperAdmin({ session, profile }) {
     setResetting(null)
     setNewPassword('')
     fetchAll()
-    alert(`✅ Mot de passe réinitialisé pour ${demande.email}`)
+    alert(`Mot de passe réinitialisé pour ${demande.email}`)
   }
 
   const handleCreateLaboAccount = async () => {
@@ -153,336 +153,359 @@ export default function SuperAdmin({ session, profile }) {
     return { expiration, joursRestants, estExpire: expiration < maintenant }
   }
 
+
   if (page === 'agences') return <GestionAgences onBack={() => setPage('dashboard')} profile={profile} />
   if (page === 'fichiers') return <Fichiers profile={profile} onBack={() => setPage('dashboard')} />
 
-  const cardStyle = "bg-white rounded-xl border border-[#DDE4EA] p-4"
-  const sectionTitle = "text-xs font-semibold text-[#667085] uppercase tracking-wide mb-2"
+  const salut = new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'
+  const dateDuJour = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const agencesAlerte = agences.filter(a => {
+    const exp = getExpirationInfo(a)
+    return exp && (exp.estExpire || exp.joursRestants <= 5)
+  })
+
+  const champ = 'w-full mt-1 p-3 rounded-xl border border-[#E1E7EC] bg-white text-sm text-[#172B4D] focus:outline-none focus:border-[#087F5B]'
+  const Label = ({ children }) => <label className="text-xs font-semibold text-[#5B6B85] uppercase tracking-wide">{children}</label>
+  const Titre = ({ children }) => <p className="text-xs font-bold text-[#5B6B85] uppercase tracking-wider mb-3">{children}</p>
+
+  const Kpi = ({ label, value, icon, tone, sub }) => (
+    <div className="bg-white rounded-2xl border border-[#E1E7EC] p-4">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-[#5B6B85] font-semibold">{label}</p>
+        <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-[17px] ${tone}`}><i className={`ti ${icon}`}></i></span>
+      </div>
+      <p className="text-[28px] font-extrabold text-[#172B4D] leading-tight mt-1.5">{value}</p>
+      {sub && <p className="text-xs text-[#5B6B85] mt-1">{sub}</p>}
+    </div>
+  )
+
+  const Action = ({ icon, label, info, tone, onClick }) => (
+    <button onClick={onClick}
+      className="bg-white rounded-2xl border border-[#E1E7EC] p-4 flex items-center gap-3 text-left hover:border-[#087F5B] hover:shadow-sm transition">
+      <span className={`w-10 h-10 rounded-xl flex items-center justify-center text-[21px] flex-shrink-0 ${tone}`}><i className={`ti ${icon}`}></i></span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold text-[#172B4D]">{label}</span>
+        <span className="block text-xs text-[#5B6B85] mt-0.5">{info}</span>
+      </span>
+    </button>
+  )
+
+  const fermerLabo = () => { setShowLaboForm(false); setLaboForm({ email: '', password: '', laboratoire_id: '', agence_id: '' }) }
+  const fermerCm = () => { setShowCmForm(false); setCmForm({ email: '', password: '', nom: '', prenom: '', telephone: '', agence_id: '' }) }
+
+  const TABS = [
+    { id: 'overview', label: 'Vue globale', icon: 'ti-layout-dashboard' },
+    { id: 'agences', label: 'Agences', icon: 'ti-building', badge: agencesAlerte.length },
+    { id: 'activite', label: 'Activité', icon: 'ti-activity' },
+  ]
+  // L'ancien onglet « Actions » est désormais intégré à la vue globale
+  const ongletActif = tab === 'actions' ? 'overview' : tab
 
   return (
     <div className="min-h-screen bg-[#F4F7F9]">
-      {/* Header */}
-      <div className="bg-[#172B4D] px-5 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <span className="text-xl text-[#087F5B]">⚕</span>
-          <div>
-            <h1 className="text-white font-semibold text-base">MedTrack</h1>
-            <p className="text-[#9AA9C2] text-xs font-medium uppercase tracking-wide">Super Admin</p>
+      {/* En-tête */}
+      <div className="bg-[#172B4D] px-4 sm:px-6 py-3" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
+        <div className="max-w-[1180px] mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#5FD9AE]/15 flex items-center justify-center flex-shrink-0">
+              <i className="ti ti-medical-cross text-[21px] text-[#5FD9AE]"></i>
+            </span>
+            <div className="min-w-0">
+              <p className="text-white font-extrabold text-base leading-tight">MedTrack</p>
+              <p className="text-[#9AA9C2] text-[11px] font-bold uppercase tracking-wide truncate">Super Admin</p>
+            </div>
           </div>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="text-right">
-            <button onClick={fetchAll} disabled={refreshing}
-              className="text-[#9AA9C2] w-9 h-9 flex items-center justify-center rounded-lg hover:bg-[#233858] transition-colors">
-              <span className={refreshing ? 'animate-spin inline-block' : 'inline-block'}>↻</span>
+          <div className="flex items-center gap-1">
+            <span className="hidden sm:inline text-[11px] text-[#8FA0BC] mr-1">
+              Mis à jour à {lastRefresh.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+            </span>
+            <button onClick={fetchAll} disabled={refreshing} title="Actualiser" aria-label="Actualiser"
+              className="w-10 h-10 rounded-xl text-[#D7DEEA] hover:bg-white/10 flex items-center justify-center text-xl">
+              <i className={`ti ti-refresh ${refreshing ? 'animate-spin' : ''}`}></i>
+            </button>
+            <button onClick={() => supabase.auth.signOut()} title="Se déconnecter" aria-label="Se déconnecter"
+              className="w-10 h-10 rounded-xl text-[#8FA0BC] hover:bg-white/10 flex items-center justify-center text-xl">
+              <i className="ti ti-logout"></i>
             </button>
           </div>
-          <button onClick={() => supabase.auth.signOut()}
-            className="border border-[#3B4A63] text-[#C7D0E0] px-3 py-1.5 rounded-lg font-medium text-xs">
-            Déconnexion
-          </button>
         </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="bg-white flex border-b border-[#DDE4EA]">
-        {[
-          { id: 'overview', label: 'Vue globale' },
-          { id: 'agences', label: 'Agences' },
-          { id: 'activite', label: 'Activité' },
-          { id: 'actions', label: 'Actions' },
-        ].map(t => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`flex-1 py-3 text-xs font-semibold transition-colors ${
-              tab === t.id ? 'text-[#087F5B] border-b-2 border-[#087F5B]' : 'text-[#667085]'
-            }`}>
-            {t.label}
-          </button>
-        ))}
       </div>
 
       {successMsg && (
-        <div className="mx-5 mt-4 bg-[#E7F5EF] border border-[#087F5B]/20 rounded-xl p-3 text-center">
-          <p className="text-[#087F5B] font-semibold text-sm">✅ {successMsg}</p>
+        <div className="max-w-[1180px] mx-auto px-4 sm:px-6 pt-4">
+          <div className="bg-[#E7F5EF] border border-[#087F5B]/20 rounded-2xl p-3 flex items-center justify-center gap-2">
+            <i className="ti ti-circle-check text-lg text-[#087F5B]"></i>
+            <p className="text-[#087F5B] font-semibold text-sm">{successMsg}</p>
+          </div>
         </div>
       )}
 
-      {/* Modal compte labo */}
+      {/* Fenêtre compte labo */}
       {showLaboForm && (
-        <div className="fixed inset-0 bg-[#172B4D]/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-sm">
-            <h2 className="font-semibold text-[#172B4D] text-lg mb-4">Nouveau compte laboratoire</h2>
-            <div className="flex flex-col gap-4">
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Agence *</label>
-                <select value={laboForm.agence_id}
-                  onChange={e => setLaboForm(f => ({ ...f, agence_id: e.target.value, laboratoire_id: '' }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]">
-                  <option value="">Sélectionner une agence...</option>
-                  {agences.map(a => <option key={a.id} value={a.id}>{a.nom}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Laboratoire *</label>
-                <select value={laboForm.laboratoire_id}
-                  onChange={e => setLaboForm(f => ({ ...f, laboratoire_id: e.target.value }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]">
-                  <option value="">Sélectionner un laboratoire...</option>
-                  {labos.filter(l => !laboForm.agence_id || l.agence_id === laboForm.agence_id)
-                    .map(l => <option key={l.id} value={l.id}>{l.nom} — {l.agences?.nom}</option>)}
-                </select>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Email *</label>
-                <input type="email" value={laboForm.email}
-                  onChange={e => setLaboForm(f => ({ ...f, email: e.target.value }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]"
-                  placeholder="contact@laboratoire.com" />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Mot de passe *</label>
-                <input type="password" value={laboForm.password}
-                  onChange={e => setLaboForm(f => ({ ...f, password: e.target.value }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]"
-                  placeholder="Min. 6 caractères" />
-              </div>
-              <div className="flex gap-3">
-                <button onClick={() => { setShowLaboForm(false); setLaboForm({ email: '', password: '', laboratoire_id: '', agence_id: '' }) }}
-                  className="flex-1 bg-[#EEF1F4] text-[#667085] font-semibold py-3 rounded-lg text-sm">
-                  Annuler
-                </button>
-                <button onClick={handleCreateLaboAccount} disabled={savingLabo}
-                  className="flex-1 bg-[#087F5B] text-white font-semibold py-3 rounded-lg text-sm">
-                  {savingLabo ? 'Création...' : 'Créer'}
-                </button>
-              </div>
-            </div>
+        <Modal titre="Nouveau compte laboratoire" sousTitre="Accès en lecture aux campagnes de ce laboratoire uniquement." onClose={fermerLabo}>
+          <div>
+            <Label>Agence *</Label>
+            <select value={laboForm.agence_id}
+              onChange={e => setLaboForm(f => ({ ...f, agence_id: e.target.value, laboratoire_id: '' }))} className={champ}>
+              <option value="">Sélectionner une agence...</option>
+              {agences.map(a => <option key={a.id} value={a.id}>{a.nom}</option>)}
+            </select>
           </div>
-        </div>
+          <div>
+            <Label>Laboratoire *</Label>
+            <select value={laboForm.laboratoire_id}
+              onChange={e => setLaboForm(f => ({ ...f, laboratoire_id: e.target.value }))} className={champ}>
+              <option value="">Sélectionner un laboratoire...</option>
+              {labos.filter(l => !laboForm.agence_id || l.agence_id === laboForm.agence_id)
+                .map(l => <option key={l.id} value={l.id}>{l.nom} — {l.agences?.nom}</option>)}
+            </select>
+          </div>
+          <div>
+            <Label>Email *</Label>
+            <input type="email" value={laboForm.email} onChange={e => setLaboForm(f => ({ ...f, email: e.target.value }))}
+              className={champ} placeholder="contact@laboratoire.com" />
+          </div>
+          <div>
+            <Label>Mot de passe *</Label>
+            <input type="password" value={laboForm.password} onChange={e => setLaboForm(f => ({ ...f, password: e.target.value }))}
+              className={champ} placeholder="Min. 6 caractères" />
+          </div>
+          <div className="flex gap-3 pt-1">
+            <button onClick={fermerLabo} className="flex-1 bg-[#EEF1F4] text-[#5B6B85] font-semibold py-3 rounded-xl text-sm">Annuler</button>
+            <button onClick={handleCreateLaboAccount} disabled={savingLabo}
+              className="flex-1 bg-[#087F5B] text-white font-semibold py-3 rounded-xl text-sm disabled:opacity-60">
+              {savingLabo ? 'Création...' : 'Créer le compte'}
+            </button>
+          </div>
+        </Modal>
       )}
 
-      {/* Modal compte Country Manager */}
+      {/* Fenêtre compte Country Manager */}
       {showCmForm && (
-        <div className="fixed inset-0 bg-[#172B4D]/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-sm max-h-screen overflow-y-auto">
-            <h2 className="font-semibold text-[#172B4D] text-lg mb-1">Nouveau Country Manager</h2>
-            <p className="text-xs text-[#98A2B3] mb-4">
-              Sommet de la hiérarchie de l'agence — il créera ensuite lui-même ses Managers.
-            </p>
-            <div className="flex flex-col gap-4">
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Agence *</label>
-                <select value={cmForm.agence_id}
-                  onChange={e => setCmForm(f => ({ ...f, agence_id: e.target.value }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]">
-                  <option value="">Sélectionner une agence...</option>
-                  {agences.map(a => <option key={a.id} value={a.id}>{a.nom}</option>)}
-                </select>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Prénom *</label>
-                  <input value={cmForm.prenom} onChange={e => setCmForm(f => ({ ...f, prenom: e.target.value }))}
-                    className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]" />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Nom *</label>
-                  <input value={cmForm.nom} onChange={e => setCmForm(f => ({ ...f, nom: e.target.value }))}
-                    className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]" />
-                </div>
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Téléphone</label>
-                <input value={cmForm.telephone} onChange={e => setCmForm(f => ({ ...f, telephone: e.target.value }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]"
-                  placeholder="00223XXXXXXXX" />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Email *</label>
-                <input type="email" value={cmForm.email}
-                  onChange={e => setCmForm(f => ({ ...f, email: e.target.value }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]"
-                  placeholder="email@exemple.com" />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Mot de passe *</label>
-                <input type="password" value={cmForm.password}
-                  onChange={e => setCmForm(f => ({ ...f, password: e.target.value }))}
-                  className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]"
-                  placeholder="Min. 6 caractères" />
-              </div>
-              <div className="flex gap-3">
-                <button onClick={() => { setShowCmForm(false); setCmForm({ email: '', password: '', nom: '', prenom: '', telephone: '', agence_id: '' }) }}
-                  className="flex-1 bg-[#EEF1F4] text-[#667085] font-semibold py-3 rounded-lg text-sm">
-                  Annuler
-                </button>
-                <button onClick={handleCreateCountryManagerAccount} disabled={savingCm}
-                  className="flex-1 bg-[#087F5B] text-white font-semibold py-3 rounded-lg text-sm">
-                  {savingCm ? 'Création...' : 'Créer'}
-                </button>
-              </div>
+        <Modal titre="Nouveau Country Manager" sousTitre="Sommet de la hiérarchie de l'agence — il créera ensuite lui-même ses Managers." onClose={fermerCm}>
+          <div>
+            <Label>Agence *</Label>
+            <select value={cmForm.agence_id} onChange={e => setCmForm(f => ({ ...f, agence_id: e.target.value }))} className={champ}>
+              <option value="">Sélectionner une agence...</option>
+              {agences.map(a => <option key={a.id} value={a.id}>{a.nom}</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label>Prénom *</Label>
+              <input value={cmForm.prenom} onChange={e => setCmForm(f => ({ ...f, prenom: e.target.value }))} className={champ} />
+            </div>
+            <div>
+              <Label>Nom *</Label>
+              <input value={cmForm.nom} onChange={e => setCmForm(f => ({ ...f, nom: e.target.value }))} className={champ} />
             </div>
           </div>
-        </div>
+          <div>
+            <Label>Téléphone</Label>
+            <input value={cmForm.telephone} onChange={e => setCmForm(f => ({ ...f, telephone: e.target.value }))}
+              className={champ} placeholder="00223XXXXXXXX" />
+          </div>
+          <div>
+            <Label>Email *</Label>
+            <input type="email" value={cmForm.email} onChange={e => setCmForm(f => ({ ...f, email: e.target.value }))}
+              className={champ} placeholder="email@exemple.com" />
+          </div>
+          <div>
+            <Label>Mot de passe *</Label>
+            <input type="password" value={cmForm.password} onChange={e => setCmForm(f => ({ ...f, password: e.target.value }))}
+              className={champ} placeholder="Min. 6 caractères" />
+          </div>
+          <div className="flex gap-3 pt-1">
+            <button onClick={fermerCm} className="flex-1 bg-[#EEF1F4] text-[#5B6B85] font-semibold py-3 rounded-xl text-sm">Annuler</button>
+            <button onClick={handleCreateCountryManagerAccount} disabled={savingCm}
+              className="flex-1 bg-[#087F5B] text-white font-semibold py-3 rounded-xl text-sm disabled:opacity-60">
+              {savingCm ? 'Création...' : 'Créer le compte'}
+            </button>
+          </div>
+        </Modal>
       )}
 
-      <div className="p-5 flex flex-col gap-4 max-w-2xl mx-auto">
+      <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-5 flex flex-col gap-6 pb-12">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-xl sm:text-[22px] font-extrabold text-[#172B4D]">{salut}</h1>
+            <p className="text-sm text-[#5B6B85]"><span className="capitalize">{dateDuJour}</span> · {session.user.email}</p>
+          </div>
+          {/* Onglets */}
+          <div className="bg-white border border-[#E1E7EC] rounded-xl p-1 flex w-full sm:w-auto">
+            {TABS.map(t => (
+              <button key={t.id} onClick={() => setTab(t.id)}
+                className={`flex-1 sm:flex-none px-3 sm:px-4 py-2 rounded-lg text-sm font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                  ongletActif === t.id ? 'bg-[#087F5B] text-white' : 'text-[#5B6B85] hover:text-[#172B4D]'
+                }`}>
+                <i className={`ti ${t.icon} text-base`}></i>{t.label}
+                {t.badge > 0 && (
+                  <span className={`text-[10px] font-bold px-1.5 rounded-full ${ongletActif === t.id ? 'bg-white text-[#087F5B]' : 'bg-[#DC2626] text-white'}`}>{t.badge}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {/* VUE GLOBALE */}
-        {tab === 'overview' && (
+        {ongletActif === 'overview' && (
           <>
-            <div className={cardStyle + " border-l-2 border-l-[#087F5B]"}>
-              <p className="text-xs text-[#667085] font-medium uppercase tracking-wide">Connecté en tant que</p>
-              <p className="font-semibold text-[#172B4D] mt-1">{session.user.email}</p>
-              <p className="text-xs text-[#087F5B] font-medium mt-1">Super Administrateur</p>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div className={cardStyle + " border-l-2 border-l-[#087F5B]"}>
-                <p className="text-2xl font-semibold text-[#172B4D]">{stats.agences}</p>
-                <p className="text-xs text-[#667085] font-medium uppercase tracking-wide mt-1">Agences</p>
-              </div>
-              <div className={cardStyle + " border-l-2 border-l-[#2563EB]"}>
-                <p className="text-2xl font-semibold text-[#172B4D]">{stats.delegates}</p>
-                <p className="text-xs text-[#667085] font-medium uppercase tracking-wide mt-1">Délégués</p>
-              </div>
-              <div className={cardStyle}>
-                <p className="text-2xl font-semibold text-[#172B4D]">{stats.visites}</p>
-                <p className="text-xs text-[#667085] font-medium uppercase tracking-wide mt-1">Total visites</p>
-              </div>
-              <div className={cardStyle + " border-l-2 border-l-[#16A34A]"}>
-                <p className="text-2xl font-semibold text-[#172B4D]">{stats.visitesToday}</p>
-                <p className="text-xs text-[#667085] font-medium uppercase tracking-wide mt-1">Aujourd'hui</p>
-              </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <Kpi label="Agences" value={stats.agences} icon="ti-building" tone="bg-[#EAF6F1] text-[#087F5B]"
+                sub={agencesAlerte.length > 0 ? `${agencesAlerte.length} à renouveler` : 'Toutes à jour'} />
+              <Kpi label="Délégués" value={stats.delegates} icon="ti-users" tone="bg-[#EDF3FE] text-[#2563EB]" sub="Toutes agences" />
+              <Kpi label="Visites" value={stats.visites} icon="ti-map-pin-check" tone="bg-[#FEF6E7] text-[#B45309]" sub="Depuis le début" />
+              <Kpi label="Aujourd'hui" value={stats.visitesToday} icon="ti-calendar-event" tone="bg-[#F3EEFF] text-[#7C3AED]" sub="Visites du jour" />
             </div>
 
             {demandes.length > 0 && (
-              <div className={cardStyle}>
-                <div className="flex items-center gap-2 mb-3">
-                  <p className="text-xs font-semibold text-[#172B4D] uppercase tracking-wide">Demandes reset</p>
-                  <span className="bg-[#DC2626] text-white text-xs font-semibold px-2 py-0.5 rounded-full">
-                    {demandes.length}
-                  </span>
+              <div className="bg-white rounded-2xl border border-[#E1E7EC] border-l-4 border-l-[#DC2626] p-4">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <p className="text-[15px] font-bold text-[#172B4D] flex items-center gap-2"><i className="ti ti-key text-[#DC2626]"></i>Demandes de nouveau mot de passe</p>
+                  <span className="text-xs font-extrabold text-[#DC2626] bg-[#FDEDED] px-2.5 py-1 rounded-full">{demandes.length}</span>
                 </div>
-                {demandes.map(d => (
-                  <div key={d.id} className="border border-[#DDE4EA] rounded-lg p-3 mb-3 last:mb-0">
-                    <p className="font-medium text-[#172B4D] text-sm">{d.email}</p>
-                    <p className="text-xs text-[#667085] mb-2">
-                      {new Date(d.created_at).toLocaleDateString('fr-FR')}
-                    </p>
-                    <div className="flex gap-2">
-                      <input type="text" placeholder="Nouveau mot de passe..."
-                        value={resetting === d.id ? newPassword : ''}
-                        onChange={e => { setResetting(d.id); setNewPassword(e.target.value) }}
-                        className="flex-1 p-2 rounded-lg border border-[#DDE4EA] bg-white text-sm" />
-                      <button onClick={() => handleReset(d)}
-                        className="bg-[#087F5B] text-white px-3 py-2 rounded-lg text-xs font-semibold">
-                        ✓
-                      </button>
+                <div className="flex flex-col gap-2">
+                  {demandes.map(d => (
+                    <div key={d.id} className="border border-[#E1E7EC] rounded-xl p-3 flex flex-col sm:flex-row sm:items-center gap-2">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-[#172B4D] text-sm truncate">{d.email}</p>
+                        <p className="text-xs text-[#5B6B85]">Demandé le {new Date(d.created_at).toLocaleDateString('fr-FR')}</p>
+                      </div>
+                      <div className="flex gap-2">
+                        <input type="text" placeholder="Nouveau mot de passe"
+                          value={resetting === d.id ? newPassword : ''}
+                          onChange={e => { setResetting(d.id); setNewPassword(e.target.value) }}
+                          className="flex-1 sm:w-48 p-2.5 rounded-xl border border-[#E1E7EC] bg-white text-sm focus:outline-none focus:border-[#087F5B]" />
+                        <button onClick={() => handleReset(d)}
+                          className="bg-[#087F5B] text-white px-3 rounded-xl text-sm font-semibold flex items-center gap-1">
+                          <i className="ti ti-check"></i><span className="hidden sm:inline">Valider</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
               </div>
             )}
+
+            <div>
+              <Titre>Actions</Titre>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <Action icon="ti-building-plus" label="Gérer les agences" info="Créer, prolonger, désactiver" tone="bg-[#EAF6F1] text-[#087F5B]" onClick={() => setPage('agences')} />
+                <Action icon="ti-user-star" label="Country Manager" info="Créer le responsable d'une agence" tone="bg-[#EDF3FE] text-[#2563EB]" onClick={() => setShowCmForm(true)} />
+                <Action icon="ti-flask" label="Compte laboratoire" info="Accès client en lecture" tone="bg-[#FEF6E7] text-[#B45309]" onClick={() => setShowLaboForm(true)} />
+                <Action icon="ti-folder-up" label="Fichiers stats" info="Déposer pour une agence" tone="bg-[#F3EEFF] text-[#7C3AED]" onClick={() => setPage('fichiers')} />
+              </div>
+            </div>
           </>
         )}
 
         {/* AGENCES */}
-        {tab === 'agences' && (
-          <>
-            <p className={sectionTitle}>
-              {agences.length} agence{agences.length > 1 ? 's' : ''}
-            </p>
-            {agences.map(a => {
-              const exp = getExpirationInfo(a)
-              const borderColor = exp?.estExpire ? '#DC2626' : exp?.joursRestants <= 3 ? '#F59E0B' : '#087F5B'
-              return (
-                <div key={a.id} className={cardStyle} style={{ borderLeft: `2px solid ${borderColor}` }}>
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-[#172B4D]">{a.nom}</p>
-                      <p className="text-xs text-[#667085]">{a.pays}</p>
-                      {a.email && <p className="text-xs text-[#667085]">✉️ {a.email}</p>}
-                      {exp && (
-                        <p className="text-xs font-medium mt-1" style={{ color: borderColor }}>
-                          {exp.estExpire
-                            ? `Expiré le ${exp.expiration.toLocaleDateString('fr-FR')}`
-                            : `Expire dans ${exp.joursRestants} jour(s)`}
-                        </p>
-                      )}
-                    </div>
-                    <span className={`text-xs font-semibold px-2 py-1 rounded-full ${
-                      a.essai_actif ? 'bg-[#FEF3E2] text-[#B45309]' : 'bg-[#E7F5EF] text-[#087F5B]'
-                    }`}>
-                      {a.essai_actif ? 'Essai' : 'Actif'}
-                    </span>
-                  </div>
-                </div>
-              )
-            })}
-          </>
-        )}
-
-        {/* ACTIVITE */}
-        {tab === 'activite' && (
-          <>
-            <p className={sectionTitle}>10 dernières visites — toutes agences</p>
-            {recentVisites.length === 0 ? (
-              <div className={cardStyle + " text-center"}>
-                <p className="text-[#667085] text-sm">Aucune visite récente</p>
-              </div>
-            ) : (
-              recentVisites.map(v => {
-                const borderColor = v.confidence_status === 'suspicious' ? '#DC2626' :
-                  v.confidence_status === 'validated' ? '#16A34A' : '#DDE4EA'
+        {ongletActif === 'agences' && (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <Titre>{agences.length} agence{agences.length > 1 ? 's' : ''}</Titre>
+              <button onClick={() => setPage('agences')} className="text-sm font-bold text-[#087F5B] flex items-center gap-1 -mt-3">
+                Gérer <i className="ti ti-arrow-right"></i>
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {agences.map(a => {
+                const exp = getExpirationInfo(a)
+                const couleur = exp?.estExpire ? '#DC2626' : exp?.joursRestants <= 5 ? '#B45309' : '#087F5B'
                 return (
-                  <div key={v.id} className={cardStyle} style={{ borderLeft: `2px solid ${borderColor}` }}>
-                    <div className="flex items-center justify-between mb-1">
-                      <p className="font-medium text-[#172B4D] text-sm">{v.nom_contact || '—'}</p>
-                      <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                        v.statut === 'Réalisée' ? 'bg-[#E7F5EF] text-[#087F5B]' : 'bg-[#FDE8E8] text-[#DC2626]'
-                      }`}>{v.statut}</span>
+                  <div key={a.id} className="bg-white rounded-2xl border border-[#E1E7EC] p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="w-10 h-10 rounded-xl bg-[#F0F2F5] text-[#5B6B85] flex items-center justify-center text-xl flex-shrink-0">
+                        <i className="ti ti-building"></i>
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-bold text-[#172B4D] truncate">{a.nom}</p>
+                        {a.pays && <p className="text-xs text-[#5B6B85] flex items-center gap-1"><i className="ti ti-map-pin"></i>{a.pays}</p>}
+                        {a.email && <p className="text-xs text-[#5B6B85] flex items-center gap-1 truncate"><i className="ti ti-mail"></i>{a.email}</p>}
+                      </div>
+                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full flex-shrink-0 ${
+                        a.essai_actif ? 'bg-[#FEF3E2] text-[#B45309]' : 'bg-[#E7F5EF] text-[#087F5B]'
+                      }`}>
+                        {a.essai_actif ? 'Essai' : 'Actif'}
+                      </span>
                     </div>
-                    <p className="text-xs text-[#667085]">👤 {v.delegates?.prenom} {v.delegates?.nom}</p>
-                    <p className="text-xs text-[#667085]">🏢 {v.agences?.nom}</p>
-                    <div className="flex items-center justify-between mt-1">
-                      <p className="text-xs text-[#98A2B3]">{v.created_at?.slice(0, 16).replace('T', ' ')}</p>
-                      {v.confidence_score !== null && v.confidence_score !== undefined && (
-                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
-                          v.confidence_status === 'validated' ? 'bg-[#E9F9EE] text-[#16A34A]' :
-                          v.confidence_status === 'suspicious' ? 'bg-[#FDE8E8] text-[#DC2626]' :
-                          'bg-[#FEF3E2] text-[#B45309]'
-                        }`}>{v.confidence_score}pts</span>
-                      )}
-                    </div>
+                    {exp && (
+                      <p className="text-xs font-semibold mt-3 pt-3 border-t border-[#F0F2F5] flex items-center gap-1.5" style={{ color: couleur }}>
+                        <i className={`ti ${exp.estExpire ? 'ti-alert-circle' : 'ti-calendar-time'}`}></i>
+                        {exp.estExpire
+                          ? `Expiré le ${exp.expiration.toLocaleDateString('fr-FR')}`
+                          : `Expire dans ${exp.joursRestants} jour(s) — le ${exp.expiration.toLocaleDateString('fr-FR')}`}
+                      </p>
+                    )}
                   </div>
                 )
-              })
-            )}
-          </>
-        )}
-
-        {/* ACTIONS */}
-        {tab === 'actions' && (
-          <div className="flex flex-col gap-3">
-            <button onClick={() => setPage('agences')}
-              className="w-full bg-[#172B4D] text-white font-semibold py-4 rounded-xl text-sm">
-              Gérer les agences
-            </button>
-            <button onClick={() => setShowCmForm(true)}
-              className="w-full bg-white border border-[#DDE4EA] text-[#172B4D] font-semibold py-4 rounded-xl text-sm">
-              👑 Créer compte Country Manager
-            </button>
-            <button onClick={() => setShowLaboForm(true)}
-              className="w-full bg-white border border-[#DDE4EA] text-[#172B4D] font-semibold py-4 rounded-xl text-sm">
-              Créer compte laboratoire
-            </button>
-            <button onClick={() => setPage('fichiers')}
-              className="w-full bg-white border border-[#DDE4EA] text-[#172B4D] font-semibold py-4 rounded-xl text-sm">
-              Déposer des fichiers stats
-            </button>
+              })}
+            </div>
           </div>
         )}
+
+        {/* ACTIVITÉ */}
+        {ongletActif === 'activite' && (
+          <div>
+            <Titre>10 dernières visites — toutes agences</Titre>
+            {recentVisites.length === 0 ? (
+              <div className="bg-white rounded-2xl border border-[#E1E7EC] p-8 text-center">
+                <p className="text-[#5B6B85] text-sm">Aucune visite récente</p>
+              </div>
+            ) : (
+              <div className="bg-white rounded-2xl border border-[#E1E7EC] divide-y divide-[#F0F2F5] overflow-hidden">
+                {recentVisites.map(v => (
+                  <div key={v.id} className="p-4 flex items-start gap-3">
+                    <span className={`w-2 h-2 rounded-full mt-2 flex-shrink-0 ${
+                      v.confidence_status === 'suspicious' ? 'bg-[#DC2626]' : v.confidence_status === 'validated' ? 'bg-[#15803D]' : 'bg-[#F59E0B]'
+                    }`} />
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="font-semibold text-[#172B4D] text-sm truncate">{v.nom_contact || '—'}</p>
+                        <span className={`text-xs font-semibold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                          v.statut === 'Réalisée' ? 'bg-[#E7F5EF] text-[#087F5B]' : 'bg-[#FDE8E8] text-[#DC2626]'
+                        }`}>{v.statut}</span>
+                      </div>
+                      <p className="text-xs text-[#5B6B85] mt-0.5 flex flex-wrap gap-x-3">
+                        <span className="flex items-center gap-1"><i className="ti ti-user"></i>{v.delegates?.prenom} {v.delegates?.nom}</span>
+                        <span className="flex items-center gap-1"><i className="ti ti-building"></i>{v.agences?.nom}</span>
+                        <span>{v.created_at ? new Date(v.created_at).toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : ''}</span>
+                      </p>
+                    </div>
+                    {v.confidence_score !== null && v.confidence_score !== undefined && (
+                      <span className={`text-xs font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${
+                        v.confidence_status === 'validated' ? 'bg-[#E9F9EE] text-[#15803D]' :
+                        v.confidence_status === 'suspicious' ? 'bg-[#FDE8E8] text-[#DC2626]' :
+                        'bg-[#FEF3E2] text-[#B45309]'
+                      }`}>{v.confidence_score} pts</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// Fenêtre : plein bas d'écran sur téléphone, centrée sur ordinateur
+function Modal({ titre, sousTitre, onClose, children }) {
+  // Définie hors du composant : sinon chaque frappe recrée la fenêtre et le champ perd le focus
+  return (
+    <div className="fixed inset-0 bg-[#172B4D]/60 flex items-end sm:items-center justify-center z-50 sm:p-4">
+      <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-md shadow-2xl max-h-[92vh] flex flex-col">
+        <div className="px-5 pt-5 pb-4 border-b border-[#F0F2F5] flex items-start justify-between gap-3">
+          <div>
+            <h2 className="font-bold text-[#172B4D] text-lg">{titre}</h2>
+            {sousTitre && <p className="text-xs text-[#5B6B85] mt-0.5">{sousTitre}</p>}
+          </div>
+          <button onClick={onClose} aria-label="Fermer" className="w-9 h-9 rounded-xl bg-[#F4F7F9] text-[#5B6B85] flex items-center justify-center text-lg flex-shrink-0">
+            <i className="ti ti-x"></i>
+          </button>
+        </div>
+        <div className="px-5 py-4 overflow-y-auto flex flex-col gap-4">{children}</div>
       </div>
     </div>
   )

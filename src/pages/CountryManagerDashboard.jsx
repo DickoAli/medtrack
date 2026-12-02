@@ -33,13 +33,13 @@ export default function CountryManagerDashboard({ session, profile, agence }) {
   const countryManagerId = profile.managers?.id
 
   const CRITERES = [
-    { key: 'preparation_score', label: 'Préparation', icon: '📋' },
-    { key: 'product_knowledge_score', label: 'Connaissance produit', icon: '💊' },
-    { key: 'presentation_score', label: 'Présentation', icon: '🎯' },
-    { key: 'argumentation_score', label: 'Argumentation', icon: '💬' },
-    { key: 'listening_score', label: 'Écoute', icon: '👂' },
-    { key: 'objection_handling_score', label: 'Gestion objections', icon: '🛡️' },
-    { key: 'conclusion_score', label: 'Conclusion', icon: '✅' },
+    { key: 'preparation_score', label: 'Préparation', icon: 'ti-clipboard-list' },
+    { key: 'product_knowledge_score', label: 'Connaissance produit', icon: 'ti-pill' },
+    { key: 'presentation_score', label: 'Présentation', icon: 'ti-target' },
+    { key: 'argumentation_score', label: 'Argumentation', icon: 'ti-message-circle' },
+    { key: 'listening_score', label: 'Écoute', icon: 'ti-ear' },
+    { key: 'objection_handling_score', label: 'Gestion objections', icon: 'ti-shield' },
+    { key: 'conclusion_score', label: 'Conclusion', icon: 'ti-flag-check' },
   ]
   const SCORE_LABELS = { 1: 'Insuffisant', 2: 'À améliorer', 3: 'Satisfaisant', 4: 'Bien', 5: 'Excellent' }
   const SCORE_COLORS = { 1: '#DC2626', 2: '#F59E0B', 3: '#F59E0B', 4: '#087F5B', 5: '#16A34A' }
@@ -226,6 +226,38 @@ export default function CountryManagerDashboard({ session, profile, agence }) {
   }, 0)
   const objPctNational = objTotalNational > 0 ? Math.round((objRealiseNational / objTotalNational) * 100) : null
 
+
+  const nbCoaches = managers.length - managersSansCoaching.length
+  const pctCoaches = managers.length > 0 ? Math.round((nbCoaches / managers.length) * 100) : null
+  const niveau = (pct) => pct >= 80 ? '#15803D' : pct >= 50 ? '#F59E0B' : '#DC2626'
+  const prenom = profile.managers?.prenom || ''
+  const salut = new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'
+  const dateDuJour = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const initiales = (p) => `${p?.prenom?.[0] || ''}${p?.nom?.[0] || ''}`.toUpperCase()
+
+  // Petites briques visuelles, identiques au tableau de bord Manager
+  const Titre = ({ children }) => (
+    <p className="text-xs font-bold text-[#5B6B85] uppercase tracking-wider mb-3">{children}</p>
+  )
+  const Progress = ({ pct, color }) => (
+    <div className="bg-[#F0F2F5] rounded-full h-1.5 mt-2.5 overflow-hidden">
+      <div className="h-1.5 rounded-full transition-all" style={{ width: `${Math.min(pct, 100)}%`, background: color }} />
+    </div>
+  )
+  const Kpi = ({ label, value, sub, icon, tone, pct }) => (
+    <div className="bg-white rounded-2xl border border-[#E1E7EC] p-4 flex flex-col">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-sm text-[#5B6B85] font-semibold">{label}</p>
+        <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-[17px] flex-shrink-0 ${tone}`}>
+          <i className={`ti ${icon}`}></i>
+        </span>
+      </div>
+      <p className="text-[28px] font-extrabold text-[#172B4D] leading-tight mt-1.5">{value}</p>
+      {pct !== null && pct !== undefined && <Progress pct={pct} color={niveau(pct)} />}
+      {sub && <p className="text-xs text-[#5B6B85] mt-auto pt-2">{sub}</p>}
+    </div>
+  )
+
   if (loading) return (
     <div className="min-h-screen bg-[#F4F7F9] flex items-center justify-center">
       <p className="text-[#087F5B] font-medium">Chargement...</p>
@@ -235,14 +267,16 @@ export default function CountryManagerDashboard({ session, profile, agence }) {
   if (!countryManagerId) {
     return (
       <div className="min-h-screen bg-[#F4F7F9] flex items-center justify-center p-6">
-        <div className="bg-white rounded-xl p-6 max-w-sm text-center border border-[#DDE4EA]">
-          <p className="text-3xl mb-3">⚠️</p>
+        <div className="bg-white rounded-2xl p-6 max-w-sm text-center border border-[#E1E7EC]">
+          <span className="w-12 h-12 mx-auto rounded-2xl bg-[#FEF3E2] text-[#B45309] flex items-center justify-center text-2xl mb-3">
+            <i className="ti ti-id-badge"></i>
+          </span>
           <p className="text-[#172B4D] font-semibold mb-2">Fiche d'identité manquante</p>
-          <p className="text-sm text-[#667085] mb-4">
+          <p className="text-sm text-[#5B6B85] mb-4">
             Votre compte Country Manager n'est pas encore relié à une fiche d'identité. Demandez à un administrateur de la compléter depuis "Comptes".
           </p>
           <button onClick={() => supabase.auth.signOut()}
-            className="bg-[#EEF1F4] text-[#667085] font-semibold px-4 py-2 rounded-lg text-sm">
+            className="bg-[#EEF1F4] text-[#5B6B85] font-semibold px-4 py-2 rounded-xl text-sm">
             Se déconnecter
           </button>
         </div>
@@ -252,271 +286,320 @@ export default function CountryManagerDashboard({ session, profile, agence }) {
 
   if (page === 'comptes') return <GestionComptes onBack={() => setPage('dashboard')} profile={profile} />
 
+  const ETAPES = [
+    { id: 'delegate', label: 'Délégué' },
+    { id: 'visit', label: 'Visite' },
+    { id: 'score', label: 'Évaluation' },
+  ]
+  const etapeIndex = ETAPES.findIndex(e => e.id === coachStep)
+
   return (
     <div className="min-h-screen bg-[#F4F7F9]">
-      <div className="bg-[#172B4D] px-5 py-4 flex items-center justify-between">
-        <div>
-          <p className="text-white font-semibold text-base">{agence?.nom}</p>
-          <p className="text-[#9AA9C2] text-xs font-medium uppercase tracking-wide">
-            Country Manager — {profile.managers?.prenom} {profile.managers?.nom}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button onClick={() => setPage('comptes')}
-            className="bg-white/10 text-white px-3 py-2 rounded-lg text-xs font-semibold">
-            👥 Comptes
-          </button>
-          <button onClick={() => supabase.auth.signOut()}
-            className="bg-white/10 text-white px-3 py-2 rounded-lg text-xs font-semibold">
-            Déconnexion
-          </button>
+      {/* En-tête */}
+      <div className="bg-[#172B4D] px-4 sm:px-6 py-3" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
+        <div className="max-w-[1180px] mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#5FD9AE]/15 flex items-center justify-center flex-shrink-0">
+              <i className="ti ti-medical-cross text-[21px] text-[#5FD9AE]"></i>
+            </span>
+            <div className="min-w-0">
+              <p className="text-white font-extrabold text-base leading-tight">MedTrack</p>
+              <p className="text-[#9AA9C2] text-[11px] font-bold uppercase tracking-wide truncate">
+                {agence?.nom || 'Mon agence'} · Country Manager
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-1 sm:gap-2">
+            <button onClick={fetchAll} title="Actualiser" aria-label="Actualiser"
+              className="w-10 h-10 rounded-xl text-[#D7DEEA] hover:bg-white/10 flex items-center justify-center text-xl">
+              <i className={`ti ti-refresh ${loadingField ? 'animate-spin' : ''}`}></i>
+            </button>
+            <button onClick={() => setPage('comptes')}
+              className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-sm font-semibold flex items-center gap-2">
+              <i className="ti ti-users text-lg"></i><span className="hidden sm:inline">Comptes</span>
+            </button>
+            <button onClick={() => supabase.auth.signOut()} title="Se déconnecter" aria-label="Se déconnecter"
+              className="w-10 h-10 rounded-xl text-[#8FA0BC] hover:bg-white/10 flex items-center justify-center text-xl">
+              <i className="ti ti-logout"></i>
+            </button>
+          </div>
         </div>
       </div>
 
-      <div className="p-5 flex flex-col gap-4 pb-10">
+      <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-5 flex flex-col gap-7 pb-12">
+        <div>
+          <h1 className="text-xl sm:text-[22px] font-extrabold text-[#172B4D]">{salut}{prenom ? ` ${prenom}` : ''}</h1>
+          <p className="text-sm text-[#5B6B85] capitalize">{dateDuJour}</p>
+        </div>
 
-        <p className="text-xs font-semibold text-[#667085] uppercase tracking-wide">
-          Activité terrain — vue nationale {loadingField && '(chargement...)'}
-        </p>
-        <div className="grid grid-cols-3 gap-3">
-          <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-            <p className="text-xl font-bold text-[#172B4D]">{totalVisitesRealisees}</p>
-            <p className="text-xs text-[#667085]">Visites ce mois</p>
-          </div>
-          <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-            <p className="text-xl font-bold text-[#087F5B]">{couvertureNationale}%</p>
-            <p className="text-xs text-[#667085]">{ciblesVisiteesNational}/{totalCiblesNational} cibles</p>
-          </div>
-          <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-            <p className="text-xl font-bold text-[#2563EB]">{objPctNational !== null ? `${objPctNational}%` : '—'}</p>
-            <p className="text-xs text-[#667085]">
-              {objPctNational !== null ? `${objRealiseNational}/${objTotalNational} visites` : 'Objectifs non définis'}
-            </p>
+        {/* Vue nationale */}
+        <div>
+          <Titre>Activité terrain — vue nationale {loadingField && '· mise à jour…'}</Titre>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <Kpi label="Visites ce mois" value={totalVisitesRealisees} icon="ti-map-pin-check" tone="bg-[#EAF6F1] text-[#087F5B]"
+              sub="Réalisées par toutes les équipes" />
+            <Kpi label="Couverture" value={`${couvertureNationale}%`} icon="ti-target-arrow" tone="bg-[#EDF3FE] text-[#2563EB]"
+              pct={totalCiblesNational > 0 ? couvertureNationale : null}
+              sub={`${ciblesVisiteesNational}/${totalCiblesNational} cibles visitées`} />
+            <Kpi label="Objectifs" value={objPctNational !== null ? `${objPctNational}%` : '—'} icon="ti-flag-2" tone="bg-[#FEF6E7] text-[#B45309]"
+              pct={objPctNational}
+              sub={objPctNational !== null ? `${objRealiseNational}/${objTotalNational} visites` : 'Non définis par les managers'} />
+            <Kpi label="Managers coachés" value={managers.length > 0 ? `${nbCoaches}/${managers.length}` : '0'} icon="ti-school" tone="bg-[#F3EEFF] text-[#7C3AED]"
+              pct={pctCoaches}
+              sub={`${coachingReports.length} coaching${coachingReports.length > 1 ? 's' : ''} ce mois`} />
           </div>
         </div>
 
-        <p className="text-xs font-semibold text-[#667085] uppercase tracking-wide mt-2">
-          Coaching des managers
-        </p>
-        <div className="grid grid-cols-3 gap-3">
-          <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-            <p className="text-xl font-bold text-[#172B4D]">{managers.length}</p>
-            <p className="text-xs text-[#667085]">Managers</p>
-          </div>
-          <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-            <p className="text-xl font-bold text-[#087F5B]">{coachingReports.length}</p>
-            <p className="text-xs text-[#667085]">Coachings ce mois</p>
-          </div>
-          <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-            <p className={`text-xl font-bold ${managersSansCoaching.length > 0 ? 'text-[#DC2626]' : 'text-[#16A34A]'}`}>
-              {managersSansCoaching.length}
-            </p>
-            <p className="text-xs text-[#667085]">Sans coaching</p>
-          </div>
-        </div>
-
+        {/* Alerte coaching */}
         {managersSansCoaching.length > 0 ? (
-          <div className="bg-[#FDE8E8] border border-[#DC2626]/20 rounded-xl p-4">
-            <p className="text-sm font-semibold text-[#DC2626] mb-2">
-              ⚠️ {managersSansCoaching.length} manager{managersSansCoaching.length > 1 ? 's' : ''} sans coaching ce mois
-            </p>
+          <div className="bg-white rounded-2xl border border-[#E1E7EC] border-l-4 border-l-[#DC2626] p-4">
+            <div className="flex items-center justify-between gap-2 mb-3">
+              <p className="text-[15px] font-bold text-[#172B4D]">Pas encore coachés ce mois</p>
+              <span className="text-xs font-extrabold text-[#DC2626] bg-[#FDEDED] px-2.5 py-1 rounded-full">{managersSansCoaching.length}</span>
+            </div>
             <div className="flex flex-wrap gap-2">
               {managersSansCoaching.map(m => (
-                <span key={m.id} className="text-xs bg-white text-[#DC2626] font-semibold px-2 py-1 rounded-full">
+                <button key={m.id} onClick={() => startCoaching(m)}
+                  className="inline-flex items-center gap-1.5 bg-[#F0F2F5] hover:bg-[#E7ECF1] rounded-full pl-1 pr-3 py-1 text-sm text-[#172B4D] font-medium">
+                  <span className="w-6 h-6 rounded-full bg-white text-[#5B6B85] text-[10px] font-extrabold flex items-center justify-center">{initiales(m)}</span>
                   {m.prenom} {m.nom}
-                </span>
+                </button>
               ))}
             </div>
           </div>
         ) : managers.length > 0 ? (
-          <div className="bg-[#E7F5EF] border border-[#087F5B]/20 rounded-xl p-4 text-center">
-            <p className="text-sm font-semibold text-[#087F5B]">✅ Tous les managers ont été coachés ce mois</p>
+          <div className="bg-[#F0FDF4] border border-[#15803D]/20 rounded-2xl p-4 flex items-center gap-3">
+            <i className="ti ti-circle-check text-2xl text-[#15803D]"></i>
+            <p className="text-sm font-bold text-[#166534]">Tous les managers ont été coachés ce mois</p>
           </div>
         ) : null}
 
-        <p className="text-xs font-semibold text-[#667085] uppercase tracking-wide">
-          Mes managers ({managers.length})
-        </p>
+        {/* Managers */}
+        <div>
+          <Titre>Mes managers ({managers.length})</Titre>
+          {managers.length === 0 ? (
+            <div className="bg-white rounded-2xl p-8 text-center border border-[#E1E7EC]">
+              <span className="w-12 h-12 mx-auto rounded-2xl bg-[#F0F2F5] text-[#5B6B85] flex items-center justify-center text-2xl mb-3">
+                <i className="ti ti-user-plus"></i>
+              </span>
+              <p className="text-[#172B4D] text-sm font-semibold">Aucun manager rattaché pour l'instant</p>
+              <p className="text-[#5B6B85] text-xs mt-1 mb-4">Créez-le depuis « Comptes » : il sera automatiquement rattaché à vous.</p>
+              <button onClick={() => setPage('comptes')} className="bg-[#087F5B] text-white text-sm font-semibold px-4 py-2.5 rounded-xl">
+                Créer un manager
+              </button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+              {managers.map(m => {
+                const nbCoaching = getCoachingCount(m.id)
+                const objectif = getObjectif(m.id)
+                const objectifValue = objectif?.objectif_visites ?? 3
+                const progress = objectifValue > 0 ? Math.min(100, Math.round((nbCoaching / objectifValue) * 100)) : 0
+                const atteint = nbCoaching >= objectifValue
+                const enCours = savingObjectif === m.id
 
-        {managers.length === 0 ? (
-          <div className="bg-white rounded-xl p-8 text-center border border-[#DDE4EA]">
-            <p className="text-3xl mb-2">🧑‍💼</p>
-            <p className="text-[#667085] text-sm font-medium">Aucun manager rattaché pour l'instant</p>
-            <p className="text-[#98A2B3] text-xs mt-1">
-              Allez dans "Comptes" et cliquez sur "+ Créer un manager" — il sera automatiquement rattaché à vous.
-            </p>
-          </div>
-        ) : (
-          managers.map(m => {
-            const nbCoaching = getCoachingCount(m.id)
-            const objectif = getObjectif(m.id)
-            const objectifValue = objectif?.objectif_visites ?? 3
-            const progress = objectifValue > 0 ? Math.min(100, Math.round((nbCoaching / objectifValue) * 100)) : 0
+                return (
+                  <div key={m.id} className="bg-white rounded-2xl p-4 border border-[#E1E7EC] flex flex-col">
+                    <div className="flex items-center gap-3">
+                      <span className="w-10 h-10 rounded-full bg-[#EDF3FE] text-[#2563EB] text-sm font-extrabold flex items-center justify-center flex-shrink-0">
+                        {initiales(m)}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-bold text-[#172B4D] text-sm truncate">{m.prenom} {m.nom}</p>
+                        {m.telephone && (
+                          <a href={`tel:${m.telephone}`} className="text-xs text-[#5B6B85] flex items-center gap-1">
+                            <i className="ti ti-phone"></i>{m.telephone}
+                          </a>
+                        )}
+                      </div>
+                      <span className={`text-xs font-bold px-2.5 py-1 rounded-full flex-shrink-0 ${atteint ? 'bg-[#E7F5EF] text-[#087F5B]' : 'bg-[#FEF3E2] text-[#B45309]'}`}>
+                        {nbCoaching}/{objectifValue}
+                      </span>
+                    </div>
 
-            return (
-              <div key={m.id} className="bg-white rounded-xl p-4 border border-[#DDE4EA]">
-                <div className="flex items-center justify-between mb-2">
-                  <div>
-                    <p className="font-semibold text-[#172B4D] text-sm">{m.prenom} {m.nom}</p>
-                    {m.telephone && <p className="text-xs text-[#667085]">📞 {m.telephone}</p>}
+                    <div className="bg-[#F0F2F5] rounded-full h-1.5 mt-4 overflow-hidden">
+                      <div className="h-1.5 rounded-full transition-all" style={{ width: `${progress}%`, background: atteint ? '#087F5B' : '#F59E0B' }} />
+                    </div>
+                    <p className="text-xs text-[#5B6B85] mt-1.5">Visites en duo réalisées ce mois</p>
+
+                    {/* Objectif mensuel : boutons − / + (enregistré immédiatement) */}
+                    <div className="flex items-center justify-between mt-3 bg-[#F4F7F9] rounded-xl px-3 py-2">
+                      <span className="text-xs font-semibold text-[#5B6B85]">Objectif / mois</span>
+                      <div className="flex items-center gap-2">
+                        <button onClick={() => handleSetObjectif(m.id, Math.max(0, objectifValue - 1))} disabled={enCours || objectifValue <= 0}
+                          aria-label="Diminuer l'objectif"
+                          className="w-7 h-7 rounded-lg bg-white border border-[#E1E7EC] text-[#172B4D] flex items-center justify-center disabled:opacity-40">
+                          <i className="ti ti-minus text-sm"></i>
+                        </button>
+                        <span className="w-6 text-center text-sm font-bold text-[#172B4D]">{enCours ? '…' : objectifValue}</span>
+                        <button onClick={() => handleSetObjectif(m.id, Math.min(20, objectifValue + 1))} disabled={enCours || objectifValue >= 20}
+                          aria-label="Augmenter l'objectif"
+                          className="w-7 h-7 rounded-lg bg-white border border-[#E1E7EC] text-[#172B4D] flex items-center justify-center disabled:opacity-40">
+                          <i className="ti ti-plus text-sm"></i>
+                        </button>
+                      </div>
+                    </div>
+
+                    <button onClick={() => startCoaching(m)}
+                      className="mt-3 w-full bg-[#172B4D] hover:bg-[#21385F] text-white text-sm font-semibold py-2.5 rounded-xl flex items-center justify-center gap-2">
+                      <i className="ti ti-clipboard-check text-base"></i> Coacher ce manager
+                    </button>
                   </div>
-                  <span className={`text-xs font-semibold px-2 py-1 rounded-full ${
-                    nbCoaching >= objectifValue ? 'bg-[#E7F5EF] text-[#087F5B]' : 'bg-[#FEF3E2] text-[#B45309]'
-                  }`}>
-                    {nbCoaching}/{objectifValue} visites duo
-                  </span>
-                </div>
-
-                <div className="bg-[#EEF1F4] rounded-full h-2 mb-3">
-                  <div className="h-2 rounded-full transition-all"
-                    style={{ width: `${progress}%`, background: progress >= 100 ? '#087F5B' : '#F59E0B' }} />
-                </div>
-
-                <div className="flex items-center gap-2 mb-2">
-                  <label className="text-xs text-[#98A2B3]">Objectif mensuel :</label>
-                  <input type="number" defaultValue={objectifValue} min="0" max="20"
-                    onBlur={e => {
-                      const v = parseInt(e.target.value) || 0
-                      if (v !== objectifValue) handleSetObjectif(m.id, v)
-                    }}
-                    disabled={savingObjectif === m.id}
-                    className="w-16 p-1.5 rounded border border-[#DDE4EA] text-xs text-center" />
-                  <span className="text-xs text-[#98A2B3]">visites duo / mois</span>
-                </div>
-
-                <button onClick={() => startCoaching(m)}
-                  className="w-full bg-[#172B4D] text-white text-xs font-semibold py-2 rounded-lg">
-                  📝 Coacher ce manager
-                </button>
-              </div>
-            )
-          })
-        )}
+                )
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* ===== Modale de coaching, en 3 étapes ===== */}
+      {/* ===== Fenêtre de coaching, en 3 étapes (plein bas d'écran sur téléphone) ===== */}
       {coachingManager && (
-        <div className="fixed inset-0 bg-[#172B4D]/60 flex items-center justify-center z-50 p-4">
-          <div className="bg-white rounded-xl p-6 w-full max-w-sm shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="fixed inset-0 bg-[#172B4D]/60 flex items-end sm:items-center justify-center z-50 sm:p-4">
+          <div className="bg-white rounded-t-3xl sm:rounded-2xl w-full sm:max-w-lg shadow-2xl max-h-[92vh] flex flex-col">
 
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <p className="text-xs text-[#98A2B3] uppercase tracking-wide">Coaching</p>
-                <p className="font-semibold text-[#172B4D]">{coachingManager.prenom} {coachingManager.nom}</p>
-              </div>
-              <button onClick={() => setCoachingManager(null)} className="text-[#98A2B3] text-xl">×</button>
-            </div>
-
-            {/* Étape 1 — choisir le délégué accompagné */}
-            {coachStep === 'delegate' && (
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-semibold text-[#667085] uppercase tracking-wide mb-1">
-                  Quel délégué de son équipe accompagniez-vous ?
-                </p>
-                {loadingTeam ? (
-                  <p className="text-sm text-[#98A2B3] text-center py-4">Chargement...</p>
-                ) : teamDelegates.length === 0 ? (
-                  <div className="bg-[#FEF3E2] border border-[#F59E0B]/30 rounded-lg p-3">
-                    <p className="text-xs text-[#B45309] font-semibold">
-                      Aucun délégué n'est encore rattaché à ce manager (champ "Manager responsable" dans Comptes).
-                    </p>
+            <div className="px-5 pt-5 pb-4 border-b border-[#F0F2F5]">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="w-10 h-10 rounded-full bg-[#EDF3FE] text-[#2563EB] text-sm font-extrabold flex items-center justify-center flex-shrink-0">
+                    {initiales(coachingManager)}
+                  </span>
+                  <div className="min-w-0">
+                    <p className="text-xs text-[#5B6B85] font-semibold uppercase tracking-wide">Coaching</p>
+                    <p className="font-bold text-[#172B4D] truncate">{coachingManager.prenom} {coachingManager.nom}</p>
                   </div>
-                ) : (
-                  teamDelegates.map(d => (
-                    <button key={d.id} onClick={() => pickDelegate(d)}
-                      className="text-left p-3 rounded-lg border border-[#DDE4EA] bg-[#F4F7F9] text-sm text-[#172B4D] font-medium">
-                      {d.prenom} {d.nom}
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-
-            {/* Étape 2 — choisir la visite */}
-            {coachStep === 'visit' && (
-              <div className="flex flex-col gap-2">
-                <button onClick={() => setCoachStep('delegate')} className="text-xs text-[#2563EB] font-semibold mb-1 text-left">← Changer de délégué</button>
-                <p className="text-xs font-semibold text-[#667085] uppercase tracking-wide mb-1">
-                  Quelle visite de {selectedDelegate.prenom} concerne ce coaching ?
-                </p>
-                {loadingVisits ? (
-                  <p className="text-sm text-[#98A2B3] text-center py-4">Chargement...</p>
-                ) : delegateVisits.length === 0 ? (
-                  <p className="text-xs text-[#98A2B3] text-center py-4">Aucune visite récente pour ce délégué.</p>
-                ) : (
-                  delegateVisits.map(v => {
-                    const dejaFait = coachedVisitIds.includes(v.id)
-                    return (
-                      <button key={v.id} onClick={() => !dejaFait && pickVisit(v)} disabled={dejaFait}
-                        className={`text-left p-3 rounded-lg border border-[#DDE4EA] bg-[#F4F7F9] ${dejaFait ? 'opacity-60' : ''}`}>
-                        <p className="text-sm font-medium text-[#172B4D]">{v.nom_contact || 'Sans nom'}</p>
-                        <p className="text-xs text-[#667085]">
-                          {new Date(v.created_at).toLocaleDateString('fr-FR')} {v.produit && `· ${v.produit}`}
-                        </p>
-                        {dejaFait && <p className="text-xs text-[#087F5B] font-semibold mt-1">✅ Déjà évaluée par vous</p>}
-                      </button>
-                    )
-                  })
-                )}
-              </div>
-            )}
-
-            {/* Étape 3 — notation */}
-            {coachStep === 'score' && (
-              <div className="flex flex-col gap-4">
-                <button onClick={() => setCoachStep('visit')} className="text-xs text-[#2563EB] font-semibold text-left">← Changer de visite</button>
-                <div className="bg-[#F4F7F9] rounded-lg p-2.5">
-                  <p className="text-xs text-[#667085]">
-                    Visite de <span className="font-semibold">{selectedDelegate.prenom} {selectedDelegate.nom}</span> — {selectedVisit.nom_contact}
-                  </p>
                 </div>
-
-                {CRITERES.map(c => (
-                  <div key={c.key}>
-                    <p className="text-sm font-medium text-[#172B4D] mb-1.5">{c.icon} {c.label}</p>
-                    <div className="flex gap-1.5">
-                      {[1, 2, 3, 4, 5].map(s => (
-                        <button key={s} onClick={() => setScoreForm(f => ({ ...f, [c.key]: s }))}
-                          className="flex-1 py-2 rounded-lg text-xs font-semibold transition-colors"
-                          style={{
-                            background: scoreForm[c.key] >= s ? SCORE_COLORS[scoreForm[c.key]] : '#EEF1F4',
-                            color: scoreForm[c.key] >= s ? '#fff' : '#98A2B3'
-                          }}>
-                          {s}
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-xs text-[#98A2B3] text-center mt-1">{SCORE_LABELS[scoreForm[c.key]]}</p>
-                    {RUBRIC[c.key]?.[scoreForm[c.key]] && (
-                      <div className="bg-[#F4F7F9] rounded-lg p-2.5 mt-1">
-                        <p className="text-xs text-[#172B4D] leading-snug">{RUBRIC[c.key][scoreForm[c.key]]}</p>
-                      </div>
-                    )}
-                  </div>
-                ))}
-
-                <div>
-                  <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Points forts</label>
-                  <textarea value={scoreForm.strengths || ''} onChange={e => setScoreForm(f => ({ ...f, strengths: e.target.value }))}
-                    className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D] h-16 resize-none" />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Axes d'amélioration</label>
-                  <textarea value={scoreForm.improvements || ''} onChange={e => setScoreForm(f => ({ ...f, improvements: e.target.value }))}
-                    className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D] h-16 resize-none" />
-                </div>
-                <div>
-                  <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Recommandations</label>
-                  <textarea value={scoreForm.recommendations || ''} onChange={e => setScoreForm(f => ({ ...f, recommendations: e.target.value }))}
-                    className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D] h-16 resize-none" />
-                </div>
-
-                <button onClick={handleSaveCoaching} disabled={savingCoaching}
-                  className="w-full bg-[#087F5B] text-white font-semibold py-3 rounded-lg text-sm">
-                  {savingCoaching ? 'Enregistrement...' : 'Enregistrer le coaching'}
+                <button onClick={() => setCoachingManager(null)} aria-label="Fermer"
+                  className="w-9 h-9 rounded-xl bg-[#F4F7F9] text-[#5B6B85] flex items-center justify-center text-lg">
+                  <i className="ti ti-x"></i>
                 </button>
               </div>
-            )}
+              {/* Indicateur d'étapes */}
+              <div className="flex items-center gap-2 mt-4">
+                {ETAPES.map((e, i) => (
+                  <div key={e.id} className="flex-1">
+                    <div className={`h-1.5 rounded-full ${i <= etapeIndex ? 'bg-[#087F5B]' : 'bg-[#E1E7EC]'}`} />
+                    <p className={`text-[11px] mt-1 font-semibold ${i === etapeIndex ? 'text-[#087F5B]' : 'text-[#5B6B85]'}`}>{i + 1}. {e.label}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="px-5 py-4 overflow-y-auto">
+              {/* Étape 1 — choisir le délégué accompagné */}
+              {coachStep === 'delegate' && (
+                <div className="flex flex-col gap-2">
+                  <p className="text-sm font-semibold text-[#172B4D] mb-1">Quel délégué de son équipe accompagniez-vous ?</p>
+                  {loadingTeam ? (
+                    <p className="text-sm text-[#5B6B85] text-center py-4">Chargement...</p>
+                  ) : teamDelegates.length === 0 ? (
+                    <div className="bg-[#FEF3E2] border border-[#F59E0B]/30 rounded-xl p-3 flex gap-2">
+                      <i className="ti ti-alert-triangle text-[#B45309]"></i>
+                      <p className="text-xs text-[#92400E] font-semibold">
+                        Aucun délégué n'est encore rattaché à ce manager (champ "Manager responsable" dans Comptes).
+                      </p>
+                    </div>
+                  ) : (
+                    teamDelegates.map(d => (
+                      <button key={d.id} onClick={() => pickDelegate(d)}
+                        className="text-left p-3 rounded-xl border border-[#E1E7EC] hover:border-[#087F5B] flex items-center gap-3">
+                        <span className="w-8 h-8 rounded-full bg-[#EAF6F1] text-[#087F5B] text-xs font-extrabold flex items-center justify-center">{initiales(d)}</span>
+                        <span className="flex-1 text-sm text-[#172B4D] font-semibold">{d.prenom} {d.nom}</span>
+                        <i className="ti ti-chevron-right text-[#98A2B3]"></i>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {/* Étape 2 — choisir la visite */}
+              {coachStep === 'visit' && (
+                <div className="flex flex-col gap-2">
+                  <button onClick={() => setCoachStep('delegate')} className="text-xs text-[#2563EB] font-semibold mb-1 text-left flex items-center gap-1">
+                    <i className="ti ti-arrow-left"></i> Changer de délégué
+                  </button>
+                  <p className="text-sm font-semibold text-[#172B4D] mb-1">Quelle visite de {selectedDelegate.prenom} concerne ce coaching ?</p>
+                  {loadingVisits ? (
+                    <p className="text-sm text-[#5B6B85] text-center py-4">Chargement...</p>
+                  ) : delegateVisits.length === 0 ? (
+                    <p className="text-xs text-[#5B6B85] text-center py-4">Aucune visite récente pour ce délégué.</p>
+                  ) : (
+                    delegateVisits.map(v => {
+                      const dejaFait = coachedVisitIds.includes(v.id)
+                      return (
+                        <button key={v.id} onClick={() => !dejaFait && pickVisit(v)} disabled={dejaFait}
+                          className={`text-left p-3 rounded-xl border border-[#E1E7EC] ${dejaFait ? 'bg-[#F4F7F9] opacity-70' : 'hover:border-[#087F5B]'}`}>
+                          <p className="text-sm font-semibold text-[#172B4D]">{v.nom_contact || 'Sans nom'}</p>
+                          <p className="text-xs text-[#5B6B85]">
+                            {new Date(v.created_at).toLocaleDateString('fr-FR')} {v.produit && `· ${v.produit}`}
+                          </p>
+                          {dejaFait && (
+                            <p className="text-xs text-[#087F5B] font-semibold mt-1 flex items-center gap-1">
+                              <i className="ti ti-circle-check"></i> Déjà évaluée par vous
+                            </p>
+                          )}
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              )}
+
+              {/* Étape 3 — notation */}
+              {coachStep === 'score' && (
+                <div className="flex flex-col gap-5">
+                  <button onClick={() => setCoachStep('visit')} className="text-xs text-[#2563EB] font-semibold text-left flex items-center gap-1">
+                    <i className="ti ti-arrow-left"></i> Changer de visite
+                  </button>
+                  <div className="bg-[#F4F7F9] rounded-xl p-3 text-xs text-[#5B6B85]">
+                    Visite de <span className="font-semibold text-[#172B4D]">{selectedDelegate.prenom} {selectedDelegate.nom}</span> — {selectedVisit.nom_contact}
+                  </div>
+
+                  {CRITERES.map(c => (
+                    <div key={c.key}>
+                      <p className="text-sm font-semibold text-[#172B4D] mb-2 flex items-center gap-2">
+                        <i className={`ti ${c.icon} text-base text-[#5B6B85]`}></i>{c.label}
+                      </p>
+                      <div className="flex gap-1.5">
+                        {[1, 2, 3, 4, 5].map(s => (
+                          <button key={s} onClick={() => setScoreForm(f => ({ ...f, [c.key]: s }))}
+                            className="flex-1 py-2.5 rounded-xl text-sm font-bold transition-colors"
+                            style={{
+                              background: scoreForm[c.key] >= s ? SCORE_COLORS[scoreForm[c.key]] : '#EEF1F4',
+                              color: scoreForm[c.key] >= s ? '#fff' : '#5B6B85'
+                            }}>
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                      {scoreForm[c.key] && (
+                        <div className="bg-[#F4F7F9] rounded-xl p-2.5 mt-2">
+                          <p className="text-xs font-bold mb-0.5" style={{ color: SCORE_COLORS[scoreForm[c.key]] }}>{SCORE_LABELS[scoreForm[c.key]]}</p>
+                          <p className="text-xs text-[#172B4D] leading-snug">{RUBRIC[c.key]?.[scoreForm[c.key]]}</p>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+
+                  {[
+                    { k: 'strengths', l: 'Points forts' },
+                    { k: 'improvements', l: "Axes d'amélioration" },
+                    { k: 'recommendations', l: 'Recommandations' },
+                  ].map(f => (
+                    <div key={f.k}>
+                      <label className="text-xs font-semibold text-[#5B6B85] uppercase tracking-wide">{f.l}</label>
+                      <textarea value={scoreForm[f.k] || ''} onChange={e => setScoreForm(s => ({ ...s, [f.k]: e.target.value }))}
+                        className="w-full mt-1 p-3 rounded-xl border border-[#E1E7EC] bg-white text-sm text-[#172B4D] h-20 resize-none focus:outline-none focus:border-[#087F5B]" />
+                    </div>
+                  ))}
+
+                  <button onClick={handleSaveCoaching} disabled={savingCoaching}
+                    className="w-full bg-[#087F5B] text-white font-semibold py-3.5 rounded-xl text-sm flex items-center justify-center gap-2 disabled:opacity-60">
+                    <i className={`ti ${savingCoaching ? 'ti-loader-2 animate-spin' : 'ti-device-floppy'} text-lg`}></i>
+                    {savingCoaching ? 'Enregistrement...' : 'Enregistrer le coaching'}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
