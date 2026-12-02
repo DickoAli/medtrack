@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
+import { safeFileName, getFileUrl } from '../storageFile'
 
 export default function Fichiers({ onBack, profile }) {
   const [fichiers, setFichiers] = useState([])
@@ -53,10 +54,11 @@ export default function Fichiers({ onBack, profile }) {
     const now = new Date()
     const annee = now.getFullYear()
     const mois = now.toLocaleString('fr-FR', { month: 'long', year: 'numeric' })
-    const fileName = `${agenceCible}/${Date.now()}_${file.name}`
+    // Espace privé STATS, rangé par agence : seule l'agence concernée pourra l'ouvrir
+    const fileName = `${agenceCible}/${Date.now()}_${safeFileName(file.name)}`
 
     const { error: uploadError } = await supabase.storage
-      .from('STATLABO')
+      .from('STATS')
       .upload(fileName, file)
 
     if (uploadError) {
@@ -65,20 +67,23 @@ export default function Fichiers({ onBack, profile }) {
       return
     }
 
-    const { data: urlData } = supabase.storage
-      .from('STATLABO')
-      .getPublicUrl(fileName)
-
-    await supabase.from('fichiers').insert({
+    const { error: insertError } = await supabase.from('fichiers').insert({
       agence_id: agenceCible,
       nom: description || file.name,
       nom_original: file.name,
-      url: urlData.publicUrl,
+      url: fileName, // chemin dans l'espace privé, plus de lien public
       taille: file.size,
       annee,
       mois,
       description
     })
+
+    if (insertError) {
+      await supabase.storage.from('STATS').remove([fileName])
+      alert('Le fichier n\'a pas été enregistré : ' + insertError.message)
+      setUploading(false)
+      return
+    }
 
     setUploading(false)
     setDescription('')
@@ -88,17 +93,25 @@ export default function Fichiers({ onBack, profile }) {
     fetchFichiers()
   }
 
+  // Anciens fichiers : lien public dans STATLABO. Nouveaux : chemin dans STATS.
+  const storageLocation = (fichier) => fichier.url?.startsWith('http')
+    ? { bucket: 'STATLABO', path: decodeURIComponent(fichier.url.split('/STATLABO/')[1] || '') }
+    : { bucket: 'STATS', path: fichier.url }
+
   const handleDelete = async (fichier) => {
     if (!confirm('Supprimer ce fichier ?')) return
-    const path = fichier.url.split('/fichiers/')[1]
-    await supabase.storage.from('STATLABO').remove([path])
-    await supabase.from('fichiers').delete().eq('id', fichier.id)
+    const { bucket, path } = storageLocation(fichier)
+    if (path) await supabase.storage.from(bucket).remove([path])
+    const { error } = await supabase.from('fichiers').delete().eq('id', fichier.id)
+    if (error) { alert('Erreur : ' + error.message); return }
     fetchFichiers()
   }
 
-  const handleDownload = (fichier) => {
+  const handleDownload = async (fichier) => {
+    const url = await getFileUrl('STATS', fichier.url, { download: fichier.nom_original })
+    if (!url) { alert('Fichier inaccessible. Rechargez la page et réessayez.'); return }
     const a = document.createElement('a')
-    a.href = fichier.url
+    a.href = url
     a.download = fichier.nom_original
     a.target = '_blank'
     document.body.appendChild(a)

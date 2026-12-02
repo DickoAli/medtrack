@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { supabase } from '../supabase'
+import { safeFileName, getFileUrl } from '../storageFile'
 import {
   saveVisiteLocally, getPendingVisites, deleteLocalVisite,
   countPendingVisites, isOnline,
@@ -260,10 +261,17 @@ export default function DelegueApp({ session, profile }) {
 
     if (photoFileRef.current && isOnline()) {
       const file = photoFileRef.current
-      const fileName = `${profile.delegate_id}/${Date.now()}_${file.name}`
+      // Espace privé PHOTOS, rangé par agence puis par délégué
+      const fileName = `${profile.agence_id}/${profile.delegate_id}/${Date.now()}_${safeFileName(file.name)}`
       const { error: uploadError } = await supabase.storage.from('PHOTOS').upload(fileName, file)
-      if (!uploadError) {
-        photo_url = `${import.meta.env.VITE_SUPABASE_URL}/storage/v1/object/public/PHOTOS/${fileName}`
+      if (uploadError) {
+        const continuer = confirm(
+          'La photo n\'a pas pu être envoyée (' + uploadError.message + ').\n\n' +
+          'Enregistrer quand même la visite, sans photo ?'
+        )
+        if (!continuer) { setSaving(false); return }
+      } else {
+        photo_url = fileName // chemin dans l'espace privé, plus de lien public
       }
     }
 
@@ -895,10 +903,7 @@ export default function DelegueApp({ session, profile }) {
                 {v.titre_contact && <p className="text-xs text-[#667085]">{v.titre_contact}</p>}
                 {v.type_lieu && <p className="text-xs text-[#667085]">{v.type_lieu}</p>}
                 {v.produit && <p className="text-xs text-[#087F5B] font-medium mt-1">💊 {v.produit}</p>}
-                {v.photo_url && (
-                  <img src={v.photo_url} alt="Photo" className="w-full h-32 object-cover rounded-lg mt-2 cursor-pointer"
-                    onClick={() => window.open(v.photo_url, '_blank')} />
-                )}
+                {v.photo_url && <PhotoVisite value={v.photo_url} />}
                 {v.note && <p className="text-xs text-[#667085] italic mt-1">{v.note}</p>}
                 {v.confidence_score !== null && v.confidence_score !== undefined && (
                   <span className={`text-xs font-semibold px-2 py-0.5 rounded-full mt-1 inline-block ${CONFIDENCE_COLORS[v.confidence_status] || 'bg-[#EEF1F4] text-[#667085]'}`}>
@@ -958,5 +963,20 @@ export default function DelegueApp({ session, profile }) {
         </div>
       )}
     </div>
+  )
+}
+
+// Photo de visite : lien temporaire demandé au serveur, réservé à l'agence
+function PhotoVisite({ value }) {
+  const [url, setUrl] = useState(null)
+  useEffect(() => {
+    let actif = true
+    getFileUrl('PHOTOS', value).then(u => { if (actif) setUrl(u) })
+    return () => { actif = false }
+  }, [value])
+  if (!url) return <div className="w-full h-32 rounded-lg mt-2 bg-[#EEF1F4]" />
+  return (
+    <img src={url} alt="Photo de la visite" className="w-full h-32 object-cover rounded-lg mt-2 cursor-pointer"
+      onClick={() => window.open(url, '_blank')} />
   )
 }
