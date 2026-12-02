@@ -1,4 +1,5 @@
 import './filetErreurs'
+import '@tabler/icons-webfont/dist/tabler-icons.min.css'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
