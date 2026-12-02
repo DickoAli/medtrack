@@ -14,12 +14,17 @@ import Extranet from './Extranet'
 import VisiteDetail from './VisiteDetail'
 import ProfilDelegue from './ProfilDelegue'
 
+// Les icônes (classes "ti ti-...") viennent du paquet @tabler/icons-webfont,
+// importé une fois pour toute l'application dans src/main.jsx.
+const NAV_HEIGHT = 64
+
 export default function DelegueApp({ session, profile }) {
   const [visites, setVisites] = useState([])
   const [produits, setProduits] = useState([])
   const [portfolio, setPortfolio] = useState([])
   const [agenda, setAgenda] = useState([])
   const [supports, setSupports] = useState([])
+  const [objectifMois, setObjectifMois] = useState(null)
   const [loading, setLoading] = useState(true)
   const [page, setPage] = useState('accueil')
   const [position, setPosition] = useState(null)
@@ -52,7 +57,8 @@ export default function DelegueApp({ session, profile }) {
   const fetchData = async () => {
     setRefreshing(true)
     if (isOnline()) {
-      const [{ data: v, error: errV }, { data: p }, { data: po, error: errPo }, { data: ag, error: errAg }, { data: sup }, { data: delegateRow }] = await Promise.all([
+      const moisCourant = new Date().toISOString().slice(0, 7)
+      const [{ data: v, error: errV }, { data: p }, { data: po, error: errPo }, { data: ag, error: errAg }, { data: sup }, { data: delegateRow }, { data: obj }] = await Promise.all([
         supabase.from('visites')
           .select('*')
           .eq('delegate_id', profile.delegate_id)
@@ -78,7 +84,13 @@ export default function DelegueApp({ session, profile }) {
         supabase.from('delegates')
           .select('extranet_access')
           .eq('id', profile.delegate_id)
-          .single()
+          .single(),
+        // Objectif de visites du mois fixé par le manager (affiché en barre de progression)
+        supabase.from('objectifs')
+          .select('objectif_visites')
+          .eq('delegate_id', profile.delegate_id)
+          .eq('mois', moisCourant)
+          .limit(1)
       ])
 
       // Si l'agenda n'a pas pu être chargé, on garde la version en cache au lieu
@@ -102,6 +114,7 @@ export default function DelegueApp({ session, profile }) {
       setAgenda(agendaData)
       setSupports(sup || [])
       setExtranetAccess(delegateRow?.extranet_access !== false)
+      setObjectifMois(obj?.[0]?.objectif_visites || null)
 
       await Promise.all([
         ...(errAg ? [] : [saveAgendaOffline(agendaData)]),
@@ -176,7 +189,7 @@ export default function DelegueApp({ session, profile }) {
     setSyncing(false)
     setPendingCount(0)
     fetchData()
-    alert(`✅ ${synced} visite(s) synchronisée(s) !`)
+    alert(`${synced} visite(s) synchronisée(s) !`)
   }
 
   useEffect(() => {
@@ -225,6 +238,9 @@ export default function DelegueApp({ session, profile }) {
     const formVide = !form.nom_contact && form.produits_ids.length === 0
     if (!visitStartedAt || formVide) setVisitStartedAt(new Date().toISOString())
   }, [page])
+
+  // Chaque changement d'onglet remonte en haut de l'écran
+  useEffect(() => { window.scrollTo(0, 0) }, [page])
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }))
 
@@ -377,19 +393,34 @@ export default function DelegueApp({ session, profile }) {
   )
 
   const todayStr = new Date().toISOString().slice(0, 10)
+  const moisStr = todayStr.slice(0, 7)
   const todayVisites = visites.filter(v => v.created_at?.slice(0, 10) === todayStr)
+  const visitesDuMois = visites.filter(v => v.created_at?.slice(0, 7) === moisStr && v.statut === 'Réalisée').length
   const todayAgenda = agenda.filter(a => a.planned_date === todayStr)
   const upcomingAgenda = agenda.filter(a => a.planned_date > todayStr).slice(0, 5)
   // Visites planifiées dans le passé et jamais réalisées : avant, elles disparaissaient
   // de l'agenda sans que le délégué le sache.
   const overdueAgenda = agenda.filter(a => a.planned_date < todayStr)
+  const agendaBadge = overdueAgenda.length + todayAgenda.length
+  // Prochaine visite à faire : d'abord les retards, puis aujourd'hui, puis la suivante
+  const prochaine = overdueAgenda[0] || todayAgenda[0] || upcomingAgenda[0] || null
+  const prochaineStatut = !prochaine ? null
+    : prochaine.planned_date < todayStr ? 'retard'
+    : prochaine.planned_date === todayStr ? 'jour' : 'avenir'
+
+  const prenom = profile.delegates?.prenom || ''
+  const initiales = `${profile.delegates?.prenom?.[0] || ''}${profile.delegates?.nom?.[0] || ''}`.toUpperCase()
+  const salut = new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'
+  const dateDuJour = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
+  const pctObjectif = objectifMois ? Math.min(Math.round((visitesDuMois / objectifMois) * 100), 100) : null
+  const couleurNiveau = (pct) => pct >= 80 ? '#15803D' : pct >= 50 ? '#F59E0B' : '#DC2626'
 
   const TYPES_LIEU = ['CSRef', 'CSCom', 'Clinique', 'Cabinet de santé', 'Hôpital', 'Pharmacie', 'Autre']
   const TITRES = ['Médecin généraliste', 'Spécialiste', 'Pharmacien', 'Infirmier', 'Directeur', 'Autre']
   const POTENTIAL_COLORS = {
     A: 'bg-[#FDE8E8] text-[#DC2626]',
     B: 'bg-[#FEF3E2] text-[#B45309]',
-    C: 'bg-[#EEF1F4] text-[#667085]'
+    C: 'bg-[#EEF1F4] text-[#5B6B85]'
   }
   const STATUT_COLORS = {
     'Réalisée': 'bg-[#E7F5EF] text-[#087F5B]',
@@ -397,188 +428,249 @@ export default function DelegueApp({ session, profile }) {
     'Non aboutie': 'bg-[#FDE8E8] text-[#DC2626]'
   }
   const CONFIDENCE_COLORS = {
-    validated: 'bg-[#E9F9EE] text-[#16A34A]',
+    validated: 'bg-[#E9F9EE] text-[#15803D]',
     to_check: 'bg-[#FEF3E2] text-[#B45309]',
     suspicious: 'bg-[#FDE8E8] text-[#DC2626]'
   }
   const TYPE_ICONS = {
-    pdf: '📄', image: '🖼️', video: '🎥', presentation: '📊', document: '📝'
+    pdf: 'ti-file-type-pdf', image: 'ti-photo', video: 'ti-movie', presentation: 'ti-presentation', document: 'ti-file-text'
   }
   const TYPE_COLORS_SUPPORT = {
     pdf: 'bg-[#FDE8E8] text-[#DC2626]',
     image: 'bg-[#E8F0FE] text-[#2563EB]',
     video: 'bg-[#E7F5EF] text-[#087F5B]',
     presentation: 'bg-[#FEF3E2] text-[#B45309]',
-    document: 'bg-[#EEF1F4] text-[#667085]'
+    document: 'bg-[#EEF1F4] text-[#5B6B85]'
   }
 
-  if (page === 'extranet' && extranetAccess) return <Extranet profile={profile} onBack={() => setPage('accueil')} />
+  // Petites briques réutilisées
+  const Info = ({ icon, children, className = 'text-[#5B6B85]' }) => (
+    <p className={`text-xs flex items-center gap-1.5 mt-0.5 ${className}`}>
+      <i className={`ti ${icon} text-sm`}></i>
+      <span className="min-w-0 truncate">{children}</span>
+    </p>
+  )
+  const Vide = ({ icon, titre, texte }) => (
+    <div className="bg-white rounded-2xl p-8 text-center border border-[#E1E7EC]">
+      <span className="w-12 h-12 mx-auto rounded-2xl bg-[#F0F2F5] text-[#5B6B85] flex items-center justify-center text-2xl mb-3">
+        <i className={`ti ${icon}`}></i>
+      </span>
+      <p className="text-[#172B4D] text-sm font-semibold">{titre}</p>
+      {texte && <p className="text-[#5B6B85] text-xs mt-1">{texte}</p>}
+    </div>
+  )
+  const Titre = ({ children, className = 'text-[#5B6B85]' }) => (
+    <p className={`text-xs font-bold uppercase tracking-wider mb-2 ${className}`}>{children}</p>
+  )
+  const label = 'text-xs font-semibold text-[#5B6B85] uppercase tracking-wide'
+  const champ = 'w-full mt-1 p-3 rounded-xl border border-[#E1E7EC] bg-white text-sm text-[#172B4D] focus:outline-none focus:border-[#087F5B]'
+
+  const PlanCard = ({ a, ton }) => {
+    const styles = {
+      retard: { bord: 'border-l-[#DC2626]', btn: 'bg-[#DC2626] text-white', txt: 'Réaliser maintenant', date: 'text-[#DC2626]' },
+      jour: { bord: 'border-l-[#F59E0B]', btn: 'bg-[#087F5B] text-white', txt: 'Démarrer', date: 'text-[#B45309]' },
+      avenir: { bord: 'border-l-[#E1E7EC]', btn: 'bg-[#EAF6F1] text-[#087F5B]', txt: 'Démarrer maintenant', date: 'text-[#087F5B]' },
+    }[ton]
+    return (
+      <div className={`bg-white rounded-2xl p-4 border border-[#E1E7EC] border-l-4 ${styles.bord}`}>
+        <p className="font-semibold text-[#172B4D] text-sm">
+          {a.healthcare_professionals?.prenom} {a.healthcare_professionals?.nom}
+        </p>
+        {ton !== 'jour' && (
+          <Info icon="ti-calendar" className={`${styles.date} font-medium`}>
+            {ton === 'retard' ? 'Prévue le ' : ''}{new Date(a.planned_date).toLocaleDateString('fr-FR')}
+            {a.planned_time && ` à ${a.planned_time.slice(0, 5)}`}
+          </Info>
+        )}
+        {ton === 'jour' && a.planned_time && <Info icon="ti-clock" className="text-[#B45309] font-medium">{a.planned_time.slice(0, 5)}</Info>}
+        {a.establishments && <Info icon="ti-building-hospital">{a.establishments.nom}</Info>}
+        {a.campaigns && <Info icon="ti-target">{a.campaigns.nom}</Info>}
+        {a.planned_duration && <Info icon="ti-hourglass">{a.planned_duration} min</Info>}
+        {['accompanied', 'coaching'].includes(a.visit_type) && (
+          <Info icon="ti-users" className="text-[#2563EB] font-medium">
+            {a.visit_type === 'coaching' ? 'Visite de coaching' : 'Visite accompagnée'}
+          </Info>
+        )}
+        {a.notes && <p className="text-xs text-[#5B6B85] italic mt-1">{a.notes}</p>}
+        <button onClick={() => startVisiteFromPlan(a)}
+          className={`mt-3 w-full py-2.5 rounded-xl text-sm font-semibold flex items-center justify-center gap-1.5 ${styles.btn}`}>
+          <i className="ti ti-player-play text-base"></i> {styles.txt}
+        </button>
+      </div>
+    )
+  }
+
+  if (page === 'extranet' && extranetAccess) return <Extranet profile={profile} onBack={() => setPage('plus')} />
+
+  const NAV = [
+    { id: 'accueil', icon: 'ti-home', label: 'Accueil' },
+    { id: 'agenda', icon: 'ti-calendar', label: 'Agenda', badge: agendaBadge },
+    { id: 'visite', icon: 'ti-plus', label: 'Visite', central: true },
+    { id: 'portefeuille', icon: 'ti-users', label: 'Cibles' },
+    { id: 'plus', icon: 'ti-menu-2', label: 'Plus', match: ['plus', 'historique', 'supports'] },
+  ]
 
   return (
-    <div className="min-h-screen bg-[#F4F7F9]">
-      {/* Header */}
-      <div className="bg-[#172B4D] px-5 py-4 flex items-center justify-between"
-        style={{ paddingTop: 'calc(1rem + env(safe-area-inset-top, 0px))' }}>
-        <div className="flex items-center gap-3">
-          <span className="text-xl text-[#087F5B]">⚕</span>
-          <div>
-            <h1 className="text-white font-semibold text-base">MedTrack</h1>
-            <p className="text-[#9AA9C2] text-xs font-medium uppercase tracking-wide">
+    <div className="min-h-screen bg-[#F4F7F9]" style={{ paddingBottom: `calc(${NAV_HEIGHT + 16}px + env(safe-area-inset-bottom, 0px))` }}>
+      {/* En-tête */}
+      <div className="bg-[#172B4D] px-4 py-3 flex items-center justify-between gap-3"
+        style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <i className="ti ti-medical-cross text-[22px] text-[#5FD9AE]"></i>
+          <div className="min-w-0">
+            <h1 className="text-white font-bold text-base leading-tight">MedTrack</h1>
+            <p className="text-[#9AA9C2] text-[11px] font-semibold uppercase tracking-wide truncate">
               {profile.delegates?.prenom} {profile.delegates?.nom}
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <button onClick={fetchData} disabled={refreshing} title="Actualiser"
-            className="bg-[#087F5B] text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1">
-            <span className={refreshing ? 'animate-spin inline-block' : 'inline-block'}>🔄</span>
-            <span className="hidden sm:inline">{refreshing ? 'Mise à jour...' : 'Actualiser'}</span>
+        <div className="flex items-center gap-1">
+          <button onClick={fetchData} disabled={refreshing} title="Actualiser" aria-label="Actualiser"
+            className="w-10 h-10 rounded-xl text-[#D7DEEA] flex items-center justify-center text-xl active:bg-white/10">
+            <i className={`ti ti-refresh ${refreshing ? 'animate-spin' : ''}`}></i>
           </button>
-          <div className={`w-2 h-2 rounded-full ${position ? 'bg-[#16A34A]' : 'bg-[#DC2626]'}`} />
-          <button onClick={() => setShowProfil(true)}
-            className="w-8 h-8 rounded-full bg-[#087F5B] flex items-center justify-center font-semibold text-white text-sm">
-            {profile.delegates?.prenom?.[0]}{profile.delegates?.nom?.[0]}
-          </button>
-          <button onClick={() => supabase.auth.signOut()}
-            className="border border-[#3B4A63] text-[#C7D0E0] px-3 py-1.5 rounded-lg font-medium text-xs">
-            Quitter
+          <button onClick={() => setShowProfil(true)} aria-label="Mon profil"
+            className="relative w-9 h-9 rounded-full bg-[#087F5B] flex items-center justify-center font-bold text-white text-sm ml-1">
+            {initiales}
+            {/* Point vert = position GPS trouvée ; orange = en attente */}
+            <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-[#172B4D] ${position ? 'bg-[#22C55E]' : 'bg-[#F59E0B]'}`} />
           </button>
         </div>
       </div>
 
-      {/* GPS status */}
-      <div className={`px-5 py-2 text-xs font-medium flex items-center gap-2 ${position ? 'bg-[#087F5B]' : 'bg-[#F59E0B]'}`}>
-        <span className="text-white">
-          {position ? `📍 GPS actif · ${position.lat.toFixed(4)}, ${position.lng.toFixed(4)}` : '⚠️ GPS en attente'}
-        </span>
-      </div>
-
-      {/* Hors ligne */}
+      {/* Bandeaux d'état : seulement quand il y a quelque chose à signaler */}
+      {!position && (
+        <div className="bg-[#FEF3E2] border-b border-[#F59E0B]/30 px-4 py-2 flex items-center gap-2">
+          <i className="ti ti-map-pin-off text-[#B45309]"></i>
+          <span className="text-xs text-[#92400E] font-medium">Position GPS en attente — activez la localisation du téléphone</span>
+        </div>
+      )}
       {loadError && (
-        <div className="bg-[#FDE8E8] border-b border-[#DC2626]/20 px-5 py-2.5 flex items-center justify-between gap-3">
-          <p className="text-xs text-[#DC2626] font-semibold">⚠️ {loadError}</p>
+        <div className="bg-[#FDE8E8] border-b border-[#DC2626]/20 px-4 py-2.5 flex items-center justify-between gap-3">
+          <p className="text-xs text-[#DC2626] font-semibold flex items-center gap-1.5"><i className="ti ti-alert-triangle"></i>{loadError}</p>
           <button onClick={fetchData} className="text-xs bg-[#DC2626] text-white px-2.5 py-1 rounded-lg font-semibold flex-shrink-0">
             Réessayer
           </button>
         </div>
       )}
-      {!loadError && lastUpdate && (
-        <p className="text-[10px] text-[#98A2B3] text-right px-5 pt-1">
-          Mis à jour à {lastUpdate.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
-        </p>
-      )}
-
       {!navigator.onLine && (
-        <div className="bg-[#DC2626] px-5 py-2 text-xs font-medium flex items-center justify-between">
-          <span className="text-white">📵 Hors ligne</span>
+        <div className="bg-[#DC2626] px-4 py-2 text-xs font-medium flex items-center justify-between gap-2">
+          <span className="text-white flex items-center gap-1.5"><i className="ti ti-wifi-off"></i> Hors ligne</span>
           {offlineStats && (
-            <span className="text-white text-xs opacity-90">
+            <span className="text-white text-[11px] opacity-90 text-right">
               {offlineStats.agenda} RDV · {offlineStats.portfolio} cibles · {offlineStats.produits} produits en cache
             </span>
           )}
         </div>
       )}
-
-      {/* Sync */}
       {pendingCount > 0 && navigator.onLine && (
-        <div className="bg-[#F59E0B] px-5 py-2 text-xs font-medium flex items-center justify-between">
-          <span className="text-white">⏳ {pendingCount} visite(s) en attente</span>
+        <div className="bg-[#F59E0B] px-4 py-2 text-xs font-medium flex items-center justify-between">
+          <span className="text-white flex items-center gap-1.5"><i className="ti ti-cloud-upload"></i> {pendingCount} visite(s) en attente d'envoi</span>
           <button onClick={syncPendingVisites} disabled={syncing}
             className="bg-white text-[#B45309] px-3 py-1 rounded-lg text-xs font-semibold">
-            {syncing ? '...' : 'Sync'}
+            {syncing ? '...' : 'Envoyer'}
           </button>
         </div>
       )}
 
-      {/* Nav tabs — icône + mini-libellé empilés : reste lisible et tactile
-          aussi bien sur téléphone étroit que sur tablette large */}
-      <div className="bg-white flex border-b border-[#DDE4EA]" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-        {[
-          { id: 'accueil', icon: '🏠', label: 'Accueil' },
-          { id: 'agenda', icon: '📅', label: 'Agenda' },
-          { id: 'portefeuille', icon: '👜', label: 'Cibles' },
-          { id: 'visite', icon: '➕', label: 'Visite' },
-          { id: 'historique', icon: '📋', label: 'Historique' },
-          { id: 'supports', icon: '📚', label: 'Supports' },
-          ...(extranetAccess ? [{ id: 'extranet', icon: '🌐', label: 'Extranet' }] : []),
-        ].map(n => (
-          <button key={n.id} onClick={() => { setPage(n.id); setSuccess(false) }}
-            className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-2 transition-colors ${
-              page === n.id ? 'text-[#087F5B]' : 'text-[#667085]'
-            }`}>
-            <span className="text-base leading-none">{n.icon}</span>
-            <span className="text-[9px] font-semibold leading-none truncate max-w-full px-0.5">{n.label}</span>
-            {page === n.id && <span className="w-5 h-0.5 rounded-full bg-[#087F5B] mt-0.5" />}
-          </button>
-        ))}
-      </div>
-
-      {/* ACCUEIL */}
+      {/* ACCUEIL — « Ma journée » */}
       {page === 'accueil' && (
-        <div className="p-5 flex flex-col gap-4">
-          <div className="grid grid-cols-3 gap-2">
-            <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-              <p className="text-xl font-semibold text-[#172B4D]">{visites.length}</p>
-              <p className="text-xs text-[#667085] mt-1">Total</p>
+        <div className="p-4 flex flex-col gap-5">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-[#172B4D]">{salut}{prenom ? ` ${prenom}` : ''}</h2>
+              <p className="text-xs text-[#5B6B85] capitalize">{dateDuJour}</p>
             </div>
-            <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-              <p className="text-xl font-semibold text-[#172B4D]">{todayVisites.length}</p>
-              <p className="text-xs text-[#667085] mt-1">Aujourd'hui</p>
-            </div>
-            <div className="bg-white rounded-xl p-3 border border-[#DDE4EA] text-center">
-              <p className="text-xl font-semibold text-[#172B4D]">{portfolio.length}</p>
-              <p className="text-xs text-[#667085] mt-1">Cibles</p>
-            </div>
+            {!loadError && lastUpdate && (
+              <p className="text-[11px] text-[#5B6B85] flex items-center gap-1">
+                <i className="ti ti-circle-check text-[#15803D]"></i>
+                {lastUpdate.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+              </p>
+            )}
           </div>
 
-          {todayAgenda.length > 0 && (
-            <div>
-              <p className="text-xs text-[#B45309] font-semibold uppercase tracking-wide mb-2">
-                Visites prévues aujourd'hui ({todayAgenda.length})
-              </p>
-              <div className="flex flex-col gap-2">
-                {todayAgenda.map(a => (
-                  <div key={a.id} className="bg-white rounded-xl p-4 border-l-2 border-[#F59E0B]">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-semibold text-[#172B4D] text-sm">
-                          {a.healthcare_professionals?.prenom} {a.healthcare_professionals?.nom}
-                        </p>
-                        {a.establishments && <p className="text-xs text-[#667085]">🏥 {a.establishments.nom}</p>}
-                        {a.planned_time && <p className="text-xs text-[#B45309] font-medium">⏰ {a.planned_time.slice(0, 5)}</p>}
-                      </div>
-                      <button onClick={() => startVisiteFromPlan(a)}
-                        className="bg-[#087F5B] text-white px-3 py-2 rounded-lg text-xs font-semibold">
-                        Démarrer
-                      </button>
-                    </div>
+          {overdueAgenda.length > 0 && (
+            <button onClick={() => setPage('agenda')}
+              className="bg-[#FDE8E8] border border-[#DC2626]/20 rounded-2xl px-4 py-3 flex items-center gap-3 text-left">
+              <span className="w-9 h-9 rounded-xl bg-[#DC2626] text-white flex items-center justify-center text-lg flex-shrink-0">
+                <i className="ti ti-alarm"></i>
+              </span>
+              <span className="flex-1">
+                <span className="block text-sm font-bold text-[#991B1B]">
+                  {overdueAgenda.length} visite{overdueAgenda.length > 1 ? 's' : ''} en retard
+                </span>
+                <span className="block text-xs text-[#B91C1C]">Prévue{overdueAgenda.length > 1 ? 's' : ''} les jours passés, pas encore réalisée{overdueAgenda.length > 1 ? 's' : ''}</span>
+              </span>
+              <i className="ti ti-chevron-right text-[#DC2626] text-lg"></i>
+            </button>
+          )}
+
+          {/* Prochaine visite */}
+          <div>
+            <Titre>Prochaine visite</Titre>
+            {prochaine ? (
+              <PlanCard a={prochaine} ton={prochaineStatut} />
+            ) : (
+              <Vide icon="ti-calendar-check" titre="Rien de planifié pour l'instant"
+                texte="Vous pouvez visiter une cible de votre portefeuille." />
+            )}
+          </div>
+
+          <button onClick={() => setPage('visite')}
+            className="w-full bg-[#087F5B] text-white font-semibold py-4 rounded-2xl text-sm flex items-center justify-center gap-2 shadow-sm active:scale-[0.99]">
+            <i className="ti ti-plus text-lg"></i> Nouvelle visite
+          </button>
+
+          {/* Mon mois */}
+          <div>
+            <Titre>Mon activité</Titre>
+            <div className="bg-white rounded-2xl p-4 border border-[#E1E7EC]">
+              <div className="flex items-baseline justify-between">
+                <p className="text-sm font-semibold text-[#172B4D]">Visites réalisées ce mois</p>
+                <p className="text-sm text-[#5B6B85]">
+                  <span className="text-xl font-bold text-[#172B4D]">{visitesDuMois}</span>
+                  {objectifMois ? ` / ${objectifMois}` : ''}
+                </p>
+              </div>
+              {pctObjectif !== null ? (
+                <>
+                  <div className="bg-[#F0F2F5] rounded-full h-2 mt-3 overflow-hidden">
+                    <div className="h-2 rounded-full transition-all" style={{ width: `${pctObjectif}%`, background: couleurNiveau(pctObjectif) }} />
                   </div>
+                  <p className="text-xs text-[#5B6B85] mt-2">{pctObjectif}% de l'objectif du mois</p>
+                </>
+              ) : (
+                <p className="text-xs text-[#5B6B85] mt-1">Pas d'objectif fixé ce mois-ci</p>
+              )}
+              <div className="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-[#F0F2F5]">
+                {[
+                  { v: todayVisites.length, l: "Aujourd'hui", go: 'historique' },
+                  { v: agenda.length, l: 'Planifiées', go: 'agenda' },
+                  { v: portfolio.length, l: 'Cibles', go: 'portefeuille' },
+                ].map(s => (
+                  <button key={s.l} onClick={() => setPage(s.go)} className="text-center rounded-xl py-1 active:bg-[#F4F7F9]">
+                    <p className="text-xl font-bold text-[#172B4D]">{s.v}</p>
+                    <p className="text-[11px] text-[#5B6B85] font-medium">{s.l}</p>
+                  </button>
                 ))}
               </div>
             </div>
-          )}
-
-          <button onClick={() => setPage('visite')}
-            className="w-full bg-[#087F5B] text-white font-semibold py-4 rounded-xl text-sm">
-            + Enregistrer une visite
-          </button>
+          </div>
 
           {todayVisites.length > 0 && (
             <div>
-              <p className="text-xs text-[#667085] font-semibold uppercase tracking-wide mb-2">
-                Visites réalisées aujourd'hui
-              </p>
+              <Titre>Réalisées aujourd'hui</Titre>
               <div className="flex flex-col gap-2">
                 {todayVisites.map(v => (
-                  <div key={v.id} className="bg-white rounded-xl p-4 border border-[#DDE4EA]">
-                    <div className="flex items-center justify-between">
-                      <p className="font-medium text-[#172B4D] text-sm">{v.nom_contact || '—'}</p>
-                      <span className={`text-xs font-semibold px-2 py-1 rounded-full ${STATUT_COLORS[v.statut] || 'bg-[#EEF1F4] text-[#667085]'}`}>
+                  <button key={v.id} onClick={() => setSelectedVisite(v)} className="bg-white rounded-2xl p-4 border border-[#E1E7EC] text-left">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-semibold text-[#172B4D] text-sm truncate">{v.nom_contact || '—'}</p>
+                      <span className={`text-xs font-semibold px-2 py-1 rounded-full flex-shrink-0 ${STATUT_COLORS[v.statut] || 'bg-[#EEF1F4] text-[#5B6B85]'}`}>
                         {v.statut}
                       </span>
                     </div>
-                    <p className="text-xs text-[#667085] mt-1">{v.type_lieu} · {v.produit}</p>
-                  </div>
+                    <p className="text-xs text-[#5B6B85] mt-1 truncate">{v.type_lieu} · {v.produit}</p>
+                  </button>
                 ))}
               </div>
             </div>
@@ -588,89 +680,35 @@ export default function DelegueApp({ session, profile }) {
 
       {/* AGENDA */}
       {page === 'agenda' && (
-        <div className="p-5 flex flex-col gap-4 pb-10">
-          <p className="text-xs font-semibold text-[#172B4D] uppercase tracking-wide">
-            {agenda.length} visite{agenda.length > 1 ? 's' : ''} planifiée{agenda.length > 1 ? 's' : ''}
-          </p>
+        <div className="p-4 flex flex-col gap-5">
+          <h2 className="text-lg font-bold text-[#172B4D]">
+            Mon agenda <span className="text-sm font-medium text-[#5B6B85]">· {agenda.length} visite{agenda.length > 1 ? 's' : ''}</span>
+          </h2>
           {agenda.length === 0 ? (
-            <div className="bg-white rounded-xl p-8 text-center border border-[#DDE4EA]">
-              <p className="text-3xl mb-2">📅</p>
-              <p className="text-[#667085] text-sm">Aucune visite planifiée</p>
-            </div>
+            <Vide icon="ti-calendar" titre="Aucune visite planifiée" texte="Les visites prévues par votre manager apparaîtront ici." />
           ) : (
             <>
               {overdueAgenda.length > 0 && (
                 <div>
-                  <p className="text-xs text-[#DC2626] font-semibold uppercase tracking-wide mb-2">
-                    En retard ({overdueAgenda.length})
-                  </p>
+                  <Titre className="text-[#DC2626]">En retard ({overdueAgenda.length})</Titre>
                   <div className="flex flex-col gap-3">
-                    {overdueAgenda.map(a => (
-                      <div key={a.id} className="bg-white rounded-xl p-4 border-l-2 border-[#DC2626]">
-                        <p className="font-semibold text-[#172B4D] text-sm">
-                          {a.healthcare_professionals?.prenom} {a.healthcare_professionals?.nom}
-                        </p>
-                        <p className="text-xs text-[#DC2626] font-medium">
-                          Prévue le {new Date(a.planned_date).toLocaleDateString('fr-FR')}
-                          {a.planned_time && ` à ${a.planned_time.slice(0, 5)}`}
-                        </p>
-                        {a.establishments && <p className="text-xs text-[#667085]">🏥 {a.establishments.nom}</p>}
-                        <button onClick={() => startVisiteFromPlan(a)}
-                          className="mt-2 w-full bg-[#DC2626] text-white py-2.5 rounded-lg text-xs font-semibold">
-                          Réaliser maintenant
-                        </button>
-                      </div>
-                    ))}
+                    {overdueAgenda.map(a => <PlanCard key={a.id} a={a} ton="retard" />)}
                   </div>
                 </div>
               )}
               {todayAgenda.length > 0 && (
                 <div>
-                  <p className="text-xs text-[#B45309] font-semibold uppercase tracking-wide mb-2">Aujourd'hui</p>
+                  <Titre className="text-[#B45309]">Aujourd'hui ({todayAgenda.length})</Titre>
                   <div className="flex flex-col gap-3">
-                    {todayAgenda.map(a => (
-                      <div key={a.id} className="bg-white rounded-xl p-4 border-l-2 border-[#F59E0B]">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="flex-1">
-                            <p className="font-semibold text-[#172B4D] text-sm">
-                              {a.healthcare_professionals?.prenom} {a.healthcare_professionals?.nom}
-                            </p>
-                            {a.establishments && <p className="text-xs text-[#667085]">🏥 {a.establishments.nom}</p>}
-                            {a.campaigns && <p className="text-xs text-[#667085]">🎯 {a.campaigns.nom}</p>}
-                            {a.planned_time && <p className="text-xs text-[#B45309] font-medium">⏰ {a.planned_time.slice(0, 5)}</p>}
-                            {a.planned_duration && <p className="text-xs text-[#667085]">⏱ {a.planned_duration} min</p>}
-                            {a.notes && <p className="text-xs text-[#667085] italic">{a.notes}</p>}
-                          </div>
-                          <button onClick={() => startVisiteFromPlan(a)}
-                            className="bg-[#087F5B] text-white px-3 py-2 rounded-lg text-xs font-semibold flex-shrink-0">
-                            Démarrer
-                          </button>
-                        </div>
-                      </div>
-                    ))}
+                    {todayAgenda.map(a => <PlanCard key={a.id} a={a} ton="jour" />)}
                   </div>
                 </div>
               )}
               {upcomingAgenda.length > 0 && (
                 <div>
-                  <p className="text-xs text-[#087F5B] font-semibold uppercase tracking-wide mb-2">À venir</p>
+                  <Titre className="text-[#087F5B]">À venir</Titre>
                   <div className="flex flex-col gap-3">
-                    {upcomingAgenda.map(a => (
-                      <div key={a.id} className="bg-white rounded-xl p-4 border border-[#DDE4EA]">
-                        <p className="font-semibold text-[#172B4D] text-sm">
-                          {a.healthcare_professionals?.prenom} {a.healthcare_professionals?.nom}
-                        </p>
-                        <p className="text-xs text-[#087F5B] font-medium">
-                          📅 {new Date(a.planned_date).toLocaleDateString('fr-FR')}
-                          {a.planned_time && ` à ${a.planned_time.slice(0, 5)}`}
-                        </p>
-                        {a.establishments && <p className="text-xs text-[#667085]">🏥 {a.establishments.nom}</p>}
-                        <button onClick={() => startVisiteFromPlan(a)}
-                          className="mt-2 w-full bg-[#E7F5EF] text-[#087F5B] py-2.5 rounded-lg text-xs font-semibold">
-                          Démarrer maintenant
-                        </button>
-                      </div>
-                    ))}
+                    {upcomingAgenda.map(a => <PlanCard key={a.id} a={a} ton="avenir" />)}
                   </div>
                 </div>
               )}
@@ -681,36 +719,32 @@ export default function DelegueApp({ session, profile }) {
 
       {/* PORTEFEUILLE */}
       {page === 'portefeuille' && (
-        <div className="p-5 flex flex-col gap-3 pb-10">
-          <p className="text-xs font-semibold text-[#172B4D] uppercase tracking-wide">
-            {portfolio.length} cible{portfolio.length > 1 ? 's' : ''} dans mon portefeuille
-          </p>
+        <div className="p-4 flex flex-col gap-3">
+          <h2 className="text-lg font-bold text-[#172B4D]">
+            Mes cibles <span className="text-sm font-medium text-[#5B6B85]">· {portfolio.length}</span>
+          </h2>
           {portfolio.length === 0 ? (
-            <div className="bg-white rounded-xl p-8 text-center border border-[#DDE4EA]">
-              <p className="text-3xl mb-2">👜</p>
-              <p className="text-[#667085] text-sm">Aucune cible assignée</p>
-              <p className="text-[#98A2B3] text-xs mt-1">Votre manager configurera votre portefeuille</p>
-            </div>
+            <Vide icon="ti-users" titre="Aucune cible assignée" texte="Votre manager configurera votre portefeuille." />
           ) : (
             portfolio.map(p => {
               const pro = p.commercial_targets?.healthcare_professionals
               if (!pro) return null
               return (
-                <div key={p.id} className="bg-white rounded-xl p-4 border border-[#DDE4EA]">
+                <div key={p.id} className="bg-white rounded-2xl p-4 border border-[#E1E7EC]">
                   <div className="flex items-start gap-3">
-                    <span className={`text-xs font-semibold px-2 py-1 rounded-full flex-shrink-0 ${POTENTIAL_COLORS[p.priority]}`}>
+                    <span className={`w-8 h-8 rounded-xl text-xs font-bold flex items-center justify-center flex-shrink-0 ${POTENTIAL_COLORS[p.priority] || POTENTIAL_COLORS.C}`}>
                       {p.priority}
                     </span>
                     <div className="flex-1 min-w-0">
                       <p className="font-semibold text-[#172B4D] text-sm">{pro.prenom} {pro.nom}</p>
-                      {pro.specialite && <p className="text-xs text-[#667085]">{pro.specialite}</p>}
-                      {pro.establishments && <p className="text-xs text-[#667085]">🏥 {pro.establishments.nom}</p>}
-                      {p.campaigns && <p className="text-xs text-[#667085]">🎯 {p.campaigns.nom}</p>}
-                      <div className="flex gap-2 mt-1">
+                      {pro.specialite && <p className="text-xs text-[#5B6B85]">{pro.specialite}</p>}
+                      {pro.establishments && <Info icon="ti-building-hospital">{pro.establishments.nom}</Info>}
+                      {p.campaigns && <Info icon="ti-target">{p.campaigns.nom}</Info>}
+                      <div className="flex gap-2 mt-2 flex-wrap">
                         <span className="text-xs bg-[#E8F0FE] text-[#2563EB] font-medium px-2 py-0.5 rounded-full">
                           {p.visit_frequency}x/mois
                         </span>
-                        <span className="text-xs bg-[#EEF1F4] text-[#667085] font-medium px-2 py-0.5 rounded-full">
+                        <span className="text-xs bg-[#EEF1F4] text-[#5B6B85] font-medium px-2 py-0.5 rounded-full">
                           {p.visits_done || 0} visite{(p.visits_done || 0) > 1 ? 's' : ''} réalisée{(p.visits_done || 0) > 1 ? 's' : ''}
                         </span>
                       </div>
@@ -723,7 +757,7 @@ export default function DelegueApp({ session, profile }) {
                         campaign_id: p.campaign_id || ''
                       }))
                       setPage('visite')
-                    }} className="bg-[#087F5B] text-white px-3 py-2 rounded-lg text-xs font-semibold flex-shrink-0">
+                    }} className="bg-[#087F5B] text-white px-3 py-2 rounded-xl text-xs font-semibold flex-shrink-0">
                       Visiter
                     </button>
                   </div>
@@ -736,23 +770,26 @@ export default function DelegueApp({ session, profile }) {
 
       {/* NOUVELLE VISITE */}
       {page === 'visite' && (
-        <div className="p-5 flex flex-col gap-4 pb-10">
+        <div className="p-4 flex flex-col gap-4">
+          <h2 className="text-lg font-bold text-[#172B4D]">Nouvelle visite</h2>
+
           {success && (
-            <div className="bg-[#E7F5EF] border border-[#087F5B]/20 rounded-xl p-4 text-center">
-              <p className="text-[#087F5B] font-semibold">✅ Visite enregistrée !</p>
+            <div className="bg-[#E7F5EF] border border-[#087F5B]/20 rounded-2xl p-4 flex items-center justify-center gap-2">
+              <i className="ti ti-circle-check text-xl text-[#087F5B]"></i>
+              <p className="text-[#087F5B] font-semibold">Visite enregistrée !</p>
             </div>
           )}
 
           {form.visit_plan_id && (
-            <div className="bg-[#E8F0FE] border border-[#2563EB]/20 rounded-xl p-3">
-              <p className="text-xs text-[#2563EB] font-medium">📅 Visite liée à votre agenda</p>
+            <div className="bg-[#E8F0FE] border border-[#2563EB]/20 rounded-xl p-3 flex items-center gap-2">
+              <i className="ti ti-calendar-check text-[#2563EB]"></i>
+              <p className="text-xs text-[#2563EB] font-medium">Visite liée à votre agenda</p>
             </div>
           )}
 
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Type de visite</label>
-            <select value={form.type} onChange={e => set('type', e.target.value)}
-              className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]">
+            <label className={label}>Type de visite</label>
+            <select value={form.type} onChange={e => set('type', e.target.value)} className={champ}>
               <option value="immediate">Visite immédiate</option>
               <option value="planifiee">Planifier pour plus tard</option>
             </select>
@@ -760,49 +797,42 @@ export default function DelegueApp({ session, profile }) {
 
           {form.type === 'planifiee' && (
             <div>
-              <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Date et heure prévue</label>
-              <input type="datetime-local" value={form.date_prevue} onChange={e => set('date_prevue', e.target.value)}
-                className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]" />
+              <label className={label}>Date et heure prévue</label>
+              <input type="datetime-local" value={form.date_prevue} onChange={e => set('date_prevue', e.target.value)} className={champ} />
             </div>
           )}
 
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Type de lieu *</label>
-            <select value={form.type_lieu} onChange={e => set('type_lieu', e.target.value)}
-              className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]">
+            <label className={label}>Type de lieu *</label>
+            <select value={form.type_lieu} onChange={e => set('type_lieu', e.target.value)} className={champ}>
               <option value="">Sélectionner le lieu</option>
+              {form.type_lieu && !TYPES_LIEU.includes(form.type_lieu) && <option>{form.type_lieu}</option>}
               {TYPES_LIEU.map(t => <option key={t}>{t}</option>)}
             </select>
           </div>
 
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Nom du contact *</label>
-            <input value={form.nom_contact} onChange={e => set('nom_contact', e.target.value)}
-              className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]"
-              placeholder="Nom et prénom" />
+            <label className={label}>Nom du contact *</label>
+            <input value={form.nom_contact} onChange={e => set('nom_contact', e.target.value)} className={champ} placeholder="Nom et prénom" />
           </div>
 
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Titre / Fonction</label>
-            <select value={form.titre_contact} onChange={e => set('titre_contact', e.target.value)}
-              className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]">
+            <label className={label}>Titre / Fonction</label>
+            <select value={form.titre_contact} onChange={e => set('titre_contact', e.target.value)} className={champ}>
               <option value="">Sélectionner</option>
               {TITRES.map(t => <option key={t}>{t}</option>)}
             </select>
           </div>
 
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Téléphone</label>
-            <input type="tel" value={form.telephone_contact} onChange={e => set('telephone_contact', e.target.value)}
-              className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]"
-              placeholder="00223XXXXXXXX" />
+            <label className={label}>Téléphone</label>
+            <input type="tel" value={form.telephone_contact} onChange={e => set('telephone_contact', e.target.value)} className={champ} placeholder="00223XXXXXXXX" />
           </div>
 
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Produits présentés *</label>
-            <div className="mt-2 flex flex-col gap-2">
-              <select onChange={e => { if (e.target.value) toggleProduit(e.target.value) }}
-                className="w-full p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]" value="">
+            <label className={label}>Produits présentés *</label>
+            <div className="mt-1 flex flex-col gap-2">
+              <select onChange={e => { if (e.target.value) toggleProduit(e.target.value) }} className={champ.replace('mt-1 ', '')} value="">
                 <option value="">Sélectionner un produit...</option>
                 {produits.filter(p => !form.produits_ids.includes(p.id)).map(p => (
                   <option key={p.id} value={p.id}>{p.nom}</option>
@@ -813,9 +843,11 @@ export default function DelegueApp({ session, profile }) {
                   {form.produits_ids.map(id => {
                     const p = produits.find(x => x.id === id)
                     return p ? (
-                      <div key={id} className="flex items-center gap-1 bg-[#087F5B] text-white px-3 py-1.5 rounded-lg text-xs font-medium">
+                      <div key={id} className="flex items-center gap-1 bg-[#087F5B] text-white pl-3 pr-1.5 py-1.5 rounded-lg text-xs font-medium">
                         <span>{p.nom}</span>
-                        <button onClick={() => toggleProduit(id)} className="ml-1 font-semibold">✕</button>
+                        <button onClick={() => toggleProduit(id)} aria-label={`Retirer ${p.nom}`} className="w-5 h-5 flex items-center justify-center">
+                          <i className="ti ti-x"></i>
+                        </button>
                       </div>
                     ) : null
                   })}
@@ -826,9 +858,8 @@ export default function DelegueApp({ session, profile }) {
 
           {form.type === 'immediate' && (
             <div>
-              <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Statut</label>
-              <select value={form.statut} onChange={e => set('statut', e.target.value)}
-                className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D]">
+              <label className={label}>Statut</label>
+              <select value={form.statut} onChange={e => set('statut', e.target.value)} className={champ}>
                 <option>Réalisée</option>
                 <option>Non aboutie</option>
               </select>
@@ -836,15 +867,14 @@ export default function DelegueApp({ session, profile }) {
           )}
 
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Note / Compte-rendu</label>
+            <label className={label}>Note / Compte-rendu</label>
             <textarea value={form.note} onChange={e => set('note', e.target.value)}
-              className="w-full mt-1 p-3 rounded-lg border border-[#DDE4EA] bg-white text-sm text-[#172B4D] h-24 resize-none"
-              placeholder="Observations, prochaines étapes..." />
+              className={`${champ} h-24 resize-none`} placeholder="Observations, prochaines étapes..." />
           </div>
 
           {/* Photo */}
           <div>
-            <label className="text-xs font-medium text-[#667085] uppercase tracking-wide">Photo de la visite</label>
+            <label className={label}>Photo de la visite</label>
             <input ref={photoRef} type="file" accept="image/*" capture="environment"
               onChange={e => {
                 const file = e.target.files[0]
@@ -856,64 +886,104 @@ export default function DelegueApp({ session, profile }) {
               className="hidden" />
             {form.photoPreview ? (
               <div className="mt-2 relative">
-                <img src={form.photoPreview} alt="Preview" className="w-full h-40 object-cover rounded-lg" />
-                <button onClick={() => { photoFileRef.current = null; set('photoPreview', null) }}
-                  className="absolute top-2 right-2 bg-[#DC2626] text-white px-2 py-1 rounded-lg text-xs font-semibold">✕</button>
+                <img src={form.photoPreview} alt="Aperçu" className="w-full h-40 object-cover rounded-xl" />
+                <button onClick={() => { photoFileRef.current = null; set('photoPreview', null) }} aria-label="Retirer la photo"
+                  className="absolute top-2 right-2 bg-[#DC2626] text-white w-8 h-8 rounded-lg flex items-center justify-center">
+                  <i className="ti ti-x"></i>
+                </button>
               </div>
             ) : (
               <button onClick={() => photoRef.current.click()}
-                className="w-full mt-1 border-2 border-dashed border-[#DDE4EA] rounded-lg p-4 text-center text-[#667085] text-sm">
-                📷 Prendre une photo
+                className="w-full mt-1 border-2 border-dashed border-[#D5DDE5] rounded-xl p-4 text-[#5B6B85] text-sm flex items-center justify-center gap-2 bg-white">
+                <i className="ti ti-camera text-xl"></i> Prendre une photo
               </button>
             )}
           </div>
 
           {/* GPS */}
-          <div className={`rounded-lg p-3 flex items-center gap-2 border ${position ? 'bg-[#E7F5EF] border-[#087F5B]/20' : 'bg-[#FEF3E2] border-[#F59E0B]/30'}`}>
-            <span>{position ? '📍' : '⚠️'}</span>
-            <p className="text-xs font-medium text-[#667085]">
-              {position ? `GPS actif · ${position.lat.toFixed(5)}, ${position.lng.toFixed(5)}` : 'GPS non disponible'}
+          <div className={`rounded-xl p-3 flex items-center gap-2 border ${position ? 'bg-[#E7F5EF] border-[#087F5B]/20' : 'bg-[#FEF3E2] border-[#F59E0B]/30'}`}>
+            <i className={`ti ${position ? 'ti-map-pin-check text-[#087F5B]' : 'ti-map-pin-off text-[#B45309]'} text-lg`}></i>
+            <p className={`text-xs font-medium ${position ? 'text-[#087F5B]' : 'text-[#92400E]'}`}>
+              {position ? 'Position enregistrée avec la visite' : 'GPS non disponible — la visite sera moins bien notée'}
             </p>
           </div>
 
           <button onClick={handleSave} disabled={saving}
-            className="w-full bg-[#087F5B] text-white font-semibold py-4 rounded-xl text-sm">
+            className="w-full bg-[#087F5B] text-white font-semibold py-4 rounded-2xl text-sm flex items-center justify-center gap-2 disabled:opacity-60">
+            <i className={`ti ${saving ? 'ti-loader-2 animate-spin' : 'ti-device-floppy'} text-lg`}></i>
             {saving ? 'Enregistrement...' : 'Enregistrer la visite'}
+          </button>
+        </div>
+      )}
+
+      {/* PLUS */}
+      {page === 'plus' && (
+        <div className="p-4 flex flex-col gap-3">
+          <h2 className="text-lg font-bold text-[#172B4D]">Plus</h2>
+          <div className="bg-white rounded-2xl border border-[#E1E7EC] divide-y divide-[#F0F2F5] overflow-hidden">
+            {[
+              { id: 'historique', icon: 'ti-history', label: 'Historique de mes visites', info: `${visites.length} visite${visites.length > 1 ? 's' : ''}`, tone: 'bg-[#EAF6F1] text-[#087F5B]' },
+              { id: 'supports', icon: 'ti-books', label: 'Supports de présentation', info: `${supports.length} disponible${supports.length > 1 ? 's' : ''}`, tone: 'bg-[#FEF6E7] text-[#B45309]' },
+              ...(extranetAccess ? [{ id: 'extranet', icon: 'ti-world', label: 'Extranet', info: 'Documents partagés', tone: 'bg-[#EDF3FE] text-[#2563EB]' }] : []),
+              { id: '_profil', icon: 'ti-user-circle', label: 'Mon profil', info: 'Informations du compte', tone: 'bg-[#F3EEFF] text-[#7C3AED]' },
+            ].map(it => (
+              <button key={it.id} onClick={() => it.id === '_profil' ? setShowProfil(true) : setPage(it.id)}
+                className="w-full flex items-center gap-3 px-4 py-3.5 text-left active:bg-[#F4F7F9]">
+                <span className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0 ${it.tone}`}>
+                  <i className={`ti ${it.icon}`}></i>
+                </span>
+                <span className="flex-1 min-w-0">
+                  <span className="block text-sm font-semibold text-[#172B4D]">{it.label}</span>
+                  <span className="block text-xs text-[#5B6B85]">{it.info}</span>
+                </span>
+                <i className="ti ti-chevron-right text-[#98A2B3] text-lg"></i>
+              </button>
+            ))}
+          </div>
+          <button onClick={() => supabase.auth.signOut()}
+            className="bg-white rounded-2xl border border-[#E1E7EC] px-4 py-3.5 flex items-center gap-3 text-[#DC2626] text-sm font-semibold">
+            <span className="w-10 h-10 rounded-xl bg-[#FDE8E8] flex items-center justify-center text-xl"><i className="ti ti-logout"></i></span>
+            Se déconnecter
           </button>
         </div>
       )}
 
       {/* HISTORIQUE */}
       {page === 'historique' && (
-        <div className="p-5 flex flex-col gap-3 pb-10">
-          <p className="text-xs text-[#667085] font-semibold uppercase tracking-wide">{visites.length} visites au total</p>
+        <div className="p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setPage('plus')} aria-label="Retour" className="w-9 h-9 rounded-xl bg-white border border-[#E1E7EC] flex items-center justify-center text-[#172B4D]">
+              <i className="ti ti-arrow-left"></i>
+            </button>
+            <h2 className="text-lg font-bold text-[#172B4D]">Historique <span className="text-sm font-medium text-[#5B6B85]">· {visites.length}</span></h2>
+          </div>
           {visites.length === 0 ? (
-            <div className="bg-white rounded-xl p-8 text-center border border-[#DDE4EA]">
-              <p className="text-[#667085] text-sm">Aucune visite enregistrée</p>
-            </div>
+            <Vide icon="ti-history" titre="Aucune visite enregistrée" />
           ) : (
             visites.map(v => (
-              <div key={v.id} className="bg-white rounded-xl p-4 border border-[#DDE4EA]">
-                <div className="flex items-center justify-between mb-1">
-                  <p className="font-medium text-[#172B4D] text-sm">{v.nom_contact || '—'}</p>
-                  <span className={`text-xs font-semibold px-2 py-1 rounded-full ${STATUT_COLORS[v.statut] || 'bg-[#EEF1F4] text-[#667085]'}`}>
+              <div key={v.id} className="bg-white rounded-2xl p-4 border border-[#E1E7EC]">
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <p className="font-semibold text-[#172B4D] text-sm truncate">{v.nom_contact || '—'}</p>
+                  <span className={`text-xs font-semibold px-2 py-1 rounded-full flex-shrink-0 ${STATUT_COLORS[v.statut] || 'bg-[#EEF1F4] text-[#5B6B85]'}`}>
                     {v.statut}
                   </span>
                 </div>
-                {v.titre_contact && <p className="text-xs text-[#667085]">{v.titre_contact}</p>}
-                {v.type_lieu && <p className="text-xs text-[#667085]">{v.type_lieu}</p>}
-                {v.produit && <p className="text-xs text-[#087F5B] font-medium mt-1">💊 {v.produit}</p>}
+                {v.titre_contact && <p className="text-xs text-[#5B6B85]">{v.titre_contact}</p>}
+                {v.type_lieu && <Info icon="ti-building-hospital">{v.type_lieu}</Info>}
+                {v.produit && <Info icon="ti-pill" className="text-[#087F5B] font-medium">{v.produit}</Info>}
                 {v.photo_url && <PhotoVisite value={v.photo_url} />}
-                {v.note && <p className="text-xs text-[#667085] italic mt-1">{v.note}</p>}
-                {v.confidence_score !== null && v.confidence_score !== undefined && (
-                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full mt-1 inline-block ${CONFIDENCE_COLORS[v.confidence_status] || 'bg-[#EEF1F4] text-[#667085]'}`}>
-                    {v.confidence_score}pts
-                  </span>
-                )}
-                <p className="text-xs text-[#98A2B3] mt-2">{v.created_at?.slice(0, 10)}</p>
+                {v.note && <p className="text-xs text-[#5B6B85] italic mt-1">{v.note}</p>}
+                <div className="flex items-center gap-2 mt-2">
+                  <span className="text-xs text-[#5B6B85]">{v.created_at ? new Date(v.created_at).toLocaleDateString('fr-FR') : ''}</span>
+                  {v.confidence_score !== null && v.confidence_score !== undefined && (
+                    <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${CONFIDENCE_COLORS[v.confidence_status] || 'bg-[#EEF1F4] text-[#5B6B85]'}`}>
+                      {v.confidence_score} pts
+                    </span>
+                  )}
+                </div>
                 <button onClick={() => setSelectedVisite(v)}
-                  className="w-full mt-2 bg-[#172B4D] text-white font-semibold py-2 rounded-lg text-xs">
-                  📝 Compte rendu
+                  className="w-full mt-3 bg-[#172B4D] text-white font-semibold py-2.5 rounded-xl text-xs flex items-center justify-center gap-1.5">
+                  <i className="ti ti-file-text text-sm"></i> Compte rendu
                 </button>
               </div>
             ))
@@ -923,37 +993,37 @@ export default function DelegueApp({ session, profile }) {
 
       {/* SUPPORTS */}
       {page === 'supports' && (
-        <div className="p-5 flex flex-col gap-3 pb-10">
-          <p className="text-xs font-semibold text-[#172B4D] uppercase tracking-wide">
-            {supports.length} support{supports.length > 1 ? 's' : ''} disponible{supports.length > 1 ? 's' : ''}
-          </p>
+        <div className="p-4 flex flex-col gap-3">
+          <div className="flex items-center gap-2">
+            <button onClick={() => setPage('plus')} aria-label="Retour" className="w-9 h-9 rounded-xl bg-white border border-[#E1E7EC] flex items-center justify-center text-[#172B4D]">
+              <i className="ti ti-arrow-left"></i>
+            </button>
+            <h2 className="text-lg font-bold text-[#172B4D]">Supports <span className="text-sm font-medium text-[#5B6B85]">· {supports.length}</span></h2>
+          </div>
           {supports.length === 0 ? (
-            <div className="bg-white rounded-xl p-8 text-center border border-[#DDE4EA]">
-              <p className="text-3xl mb-2">📚</p>
-              <p className="text-[#667085] text-sm">Aucun support disponible</p>
-            </div>
+            <Vide icon="ti-books" titre="Aucun support disponible" />
           ) : (
             supports.map(s => (
-              <div key={s.id} className="bg-white rounded-xl p-4 border border-[#DDE4EA]">
+              <div key={s.id} className="bg-white rounded-2xl p-4 border border-[#E1E7EC]">
                 <div className="flex items-start gap-3">
-                  <span className={`w-10 h-10 rounded-lg flex items-center justify-center text-lg flex-shrink-0 ${TYPE_COLORS_SUPPORT[s.type]}`}>
-                    {TYPE_ICONS[s.type]}
+                  <span className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0 ${TYPE_COLORS_SUPPORT[s.type] || TYPE_COLORS_SUPPORT.document}`}>
+                    <i className={`ti ${TYPE_ICONS[s.type] || 'ti-file'}`}></i>
                   </span>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-[#172B4D] text-sm truncate">{s.nom}</p>
-                    {s.laboratoires && <p className="text-xs text-[#667085]">🧪 {s.laboratoires.nom}</p>}
-                    {s.produits && <p className="text-xs text-[#667085]">💊 {s.produits.nom}</p>}
+                    {s.laboratoires && <Info icon="ti-flask">{s.laboratoires.nom}</Info>}
+                    {s.produits && <Info icon="ti-pill">{s.produits.nom}</Info>}
                     <div className="flex gap-2 mt-1">
-                      <span className="text-xs text-[#98A2B3]">v{s.version}</span>
+                      <span className="text-xs text-[#5B6B85]">v{s.version}</span>
                       {s.is_offline && (
-                        <span className="text-xs bg-[#E8F0FE] text-[#2563EB] font-medium px-2 py-0.5 rounded-full">
-                          📵 Offline
+                        <span className="text-xs bg-[#E8F0FE] text-[#2563EB] font-medium px-2 py-0.5 rounded-full flex items-center gap-1">
+                          <i className="ti ti-download"></i> Hors ligne
                         </span>
                       )}
                     </div>
                   </div>
                   <a href={s.file_url} target="_blank" rel="noreferrer"
-                    className="bg-[#087F5B] text-white px-3 py-2 rounded-lg text-xs font-semibold flex-shrink-0">
+                    className="bg-[#087F5B] text-white px-3 py-2 rounded-xl text-xs font-semibold flex-shrink-0">
                     Ouvrir
                   </a>
                 </div>
@@ -962,6 +1032,40 @@ export default function DelegueApp({ session, profile }) {
           )}
         </div>
       )}
+
+      {/* Barre de navigation en bas — à portée du pouce */}
+      <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-[#E1E7EC] z-40"
+        style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)', boxShadow: '0 -3px 12px rgba(23,43,77,0.06)' }}>
+        <div className="flex max-w-xl mx-auto" style={{ height: NAV_HEIGHT }}>
+          {NAV.map(n => {
+            const active = (n.match || [n.id]).includes(page)
+            if (n.central) return (
+              <button key={n.id} onClick={() => { setPage('visite'); setSuccess(false) }}
+                className="flex-1 flex flex-col items-center justify-center gap-0.5" aria-label="Nouvelle visite">
+                <span className="w-12 h-12 -mt-6 rounded-2xl bg-[#087F5B] text-white flex items-center justify-center text-2xl border-4 border-[#F4F7F9]"
+                  style={{ boxShadow: '0 4px 12px rgba(8,127,91,0.35)' }}>
+                  <i className={`ti ${n.icon}`}></i>
+                </span>
+                <span className={`text-[11px] font-semibold ${active ? 'text-[#087F5B]' : 'text-[#5B6B85]'}`}>{n.label}</span>
+              </button>
+            )
+            return (
+              <button key={n.id} onClick={() => { setPage(n.id); setSuccess(false) }}
+                className="flex-1 flex flex-col items-center justify-center gap-1 relative">
+                <span className={`w-12 h-7 rounded-full flex items-center justify-center text-[22px] transition-colors ${active ? 'bg-[#EAF6F1] text-[#087F5B]' : 'text-[#5B6B85]'}`}>
+                  <i className={`ti ${n.icon}`}></i>
+                </span>
+                <span className={`text-[11px] ${active ? 'font-bold text-[#087F5B]' : 'font-semibold text-[#5B6B85]'}`}>{n.label}</span>
+                {n.badge > 0 && (
+                  <span className="absolute top-1.5 left-1/2 ml-2 min-w-[17px] h-[17px] px-1 rounded-full bg-[#DC2626] text-white text-[10px] font-bold flex items-center justify-center">
+                    {n.badge > 9 ? '9+' : n.badge}
+                  </span>
+                )}
+              </button>
+            )
+          })}
+        </div>
+      </nav>
     </div>
   )
 }
@@ -974,9 +1078,9 @@ function PhotoVisite({ value }) {
     getFileUrl('PHOTOS', value).then(u => { if (actif) setUrl(u) })
     return () => { actif = false }
   }, [value])
-  if (!url) return <div className="w-full h-32 rounded-lg mt-2 bg-[#EEF1F4]" />
+  if (!url) return <div className="w-full h-32 rounded-xl mt-2 bg-[#EEF1F4]" />
   return (
-    <img src={url} alt="Photo de la visite" className="w-full h-32 object-cover rounded-lg mt-2 cursor-pointer"
+    <img src={url} alt="Photo de la visite" className="w-full h-32 object-cover rounded-xl mt-2 cursor-pointer"
       onClick={() => window.open(url, '_blank')} />
   )
 }
