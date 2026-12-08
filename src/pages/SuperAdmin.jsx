@@ -3,6 +3,7 @@ import { supabase } from '../supabase'
 import { createAccount } from '../createAccount'
 import GestionAgences from './GestionAgences'
 import Fichiers from './Fichiers'
+import Referentiels from './Referentiels'
 
 export default function SuperAdmin({ session, profile }) {
   const [stats, setStats] = useState({ agences: 0, delegates: 0, visites: 0, visitesToday: 0 })
@@ -156,6 +157,7 @@ export default function SuperAdmin({ session, profile }) {
 
   if (page === 'agences') return <GestionAgences onBack={() => setPage('dashboard')} profile={profile} />
   if (page === 'fichiers') return <Fichiers profile={profile} onBack={() => setPage('dashboard')} />
+  if (page === 'referentiels') return <Referentiels profile={profile} onBack={() => setPage('dashboard')} />
 
   const salut = new Date().getHours() < 18 ? 'Bonjour' : 'Bonsoir'
   const dateDuJour = new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })
@@ -389,11 +391,12 @@ export default function SuperAdmin({ session, profile }) {
 
             <div>
               <Titre>Actions</Titre>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
                 <Action icon="ti-building-plus" label="Gérer les agences" info="Créer, prolonger, désactiver" tone="bg-[#EAF6F1] text-[#087F5B]" onClick={() => setPage('agences')} />
                 <Action icon="ti-user-star" label="Country Manager" info="Créer le responsable d'une agence" tone="bg-[#EDF3FE] text-[#2563EB]" onClick={() => setShowCmForm(true)} />
                 <Action icon="ti-flask" label="Compte laboratoire" info="Accès client en lecture" tone="bg-[#FEF6E7] text-[#B45309]" onClick={() => setShowLaboForm(true)} />
                 <Action icon="ti-folder-up" label="Fichiers stats" info="Déposer pour une agence" tone="bg-[#F3EEFF] text-[#7C3AED]" onClick={() => setPage('fichiers')} />
+                <Action icon="ti-building-store" label="Référentiels ventes" info="Pharmacies par ville, catalogues" tone="bg-[#FDEDED] text-[#DC2626]" onClick={() => setPage('referentiels')} />
               </div>
             </div>
           </>
