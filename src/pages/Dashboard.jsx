@@ -17,7 +17,7 @@ import GestionCampagnes from './GestionCampagnes'
 import GestionPortefeuille from './GestionPortefeuille'
 import PlanificationVisites from './PlanificationVisites'
 import GestionContenu from './GestionContenu'
-import GestionVentes from './GestionVentes'
+import VentesGrossistes from './VentesGrossistes'
 import RapportCoaching from './RapportCoaching'
 import GestionObjectifs from './GestionObjectifs'
 import Notifications from './Notifications'
@@ -403,7 +403,7 @@ export default function Dashboard({ session, profile, agence }) {
     portefeuille: <GestionPortefeuille profile={profile} onBack={goBack} />,
     planification: <PlanificationVisites profile={profile} onBack={goBack} />,
     contenu: <GestionContenu profile={profile} onBack={goBack} />,
-    ventes: <GestionVentes profile={profile} onBack={goBack} />,
+    ventes: <VentesGrossistes profile={profile} onBack={goBack} />,
     coaching: <RapportCoaching profile={profile} onBack={goBack} />,
     objectifs: <GestionObjectifs profile={profile} onBack={goBack} />,
     notifications: <Notifications profile={profile} onBack={goBack} />,
@@ -761,7 +761,7 @@ export default function Dashboard({ session, profile, agence }) {
             <div className="mt-tiles">
               <T id="produits" icon="ti-pill" label="Produits" info="Catalogue des labos" tone={TONES.business} />
               <T id="contenu" icon="ti-books" label="Bibliothèque" info="Supports de visite" tone={TONES.business} />
-              <T id="ventes" icon="ti-building-store" label="Grossistes" info="Import des ventes" tone={TONES.business} />
+              <T id="ventes" icon="ti-building-store" label="Ventes grossistes" info="Import de l'extranet" tone={TONES.business} />
               <T id="correlation" icon="ti-chart-dots" label="Corrélation" info="Visites vs ventes" tone={TONES.business} />
             </div>
           </div>

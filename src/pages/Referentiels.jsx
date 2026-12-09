@@ -105,7 +105,13 @@ export default function Referentiels({ onBack, profile }) {
   const TABS = [
     { id: 'pharmacies', label: 'Pharmacies', icon: 'ti-building-store' },
     { id: 'catalogues', label: 'Catalogues', icon: 'ti-list-details' },
+    { id: 'completer', label: 'À compléter', icon: 'ti-checklist' },
   ]
+  const [aFaire, setAFaire] = useState(0)
+  useEffect(() => {
+    supabase.from('ventes_a_completer').select('id', { count: 'exact', head: true }).eq('statut', 'ouvert')
+      .then(({ count }) => setAFaire(count || 0))
+  }, [tab])
   return (
     <div className="min-h-screen bg-[#F4F7F9]">
       <div className="bg-[#172B4D] px-4 sm:px-6 py-3" style={{ paddingTop: 'calc(0.75rem + env(safe-area-inset-top, 0px))' }}>
@@ -125,12 +131,15 @@ export default function Referentiels({ onBack, profile }) {
             <button key={t.id} onClick={() => setTab(t.id)}
               className={`px-4 py-3 text-sm font-semibold flex items-center gap-1.5 border-b-2 ${tab === t.id ? 'text-[#087F5B] border-[#087F5B]' : 'text-[#5B6B85] border-transparent'}`}>
               <i className={`ti ${t.icon} text-base`}></i>{t.label}
+              {t.id === 'completer' && aFaire > 0 && <span className="ml-1 text-[10px] font-bold px-1.5 rounded-full bg-[#DC2626] text-white">{aFaire}</span>}
             </button>
           ))}
         </div>
       </div>
       <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-5 pb-12">
-        {tab === 'pharmacies' ? <Pharmacies /> : <Catalogues profile={profile} />}
+        {tab === 'pharmacies' && <Pharmacies />}
+        {tab === 'catalogues' && <Catalogues profile={profile} />}
+        {tab === 'completer' && <ACompleter onChange={setAFaire} />}
       </div>
     </div>
   )
@@ -467,7 +476,10 @@ function Catalogues({ profile }) {
         alert(`Catalogue non enregistré (ligne ${i + 1}) : ${e.message}`); setBusy(false); load(); return
       }
     }
-    setMsg(`Catalogue « ${cat.libelle} » enregistré : ${fmt(rows.length)} produits, en vigueur à partir du ${new Date(form.date_effet + 'T00:00:00').toLocaleDateString('fr-FR')}.`)
+    // Les ventes déjà importées sont revalorisées avec ce nouveau catalogue
+    const { error: eReval } = await supabase.rpc('mt_revaloriser_tout')
+    if (eReval) console.error('Revalorisation :', eReval)
+    setMsg(`Catalogue « ${cat.libelle} » enregistré : ${fmt(rows.length)} produits, en vigueur à partir du ${new Date(form.date_effet + 'T00:00:00').toLocaleDateString('fr-FR')}. Les ventes déjà importées ont été revalorisées.`)
     setPreview(null); setForm(f => ({ ...f, libelle: '' })); setBusy(false); load()
   }
 
@@ -630,6 +642,140 @@ function Catalogues({ profile }) {
           <button onClick={addGrossiste} className="bg-[#172B4D] text-white px-4 rounded-xl text-sm font-semibold">Ajouter</button>
         </div>
       </div>
+    </div>
+  )
+}
+
+// =============================================================================
+// À COMPLÉTER — clients et produits que le serveur n'a pas pu rattacher seul
+// =============================================================================
+function ACompleter({ onChange }) {
+  const [items, setItems] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState(null)
+  const [choix, setChoix] = useState(null)        // { item, mode: 'autre' | 'nouvelle', q, resultats, ville, zone }
+  const [pharmacies, setPharmacies] = useState([])
+
+  const load = async () => {
+    const { data, error } = await supabase.from('ventes_a_completer').select('*, grossistes_ref(nom)')
+      .eq('statut', 'ouvert').order('quantite', { ascending: false })
+    if (error) alert(error.message)
+    setItems(data || []); onChange?.((data || []).length); setLoading(false)
+  }
+  useEffect(() => { load() }, [])
+
+  const run = async (item, fn, args) => {
+    setBusy(item.id)
+    const { error } = await supabase.rpc(fn, { p_item: item.id, ...args })
+    setBusy(null)
+    if (error) { alert(error.message); return }
+    setChoix(null); load()
+  }
+
+  const ouvrirAutre = async (item) => {
+    if (item.type === 'client' && !pharmacies.length) {
+      try { setPharmacies(await fetchAll(() => supabase.from('pharmacies').select('id, nom, nom_norm, ville, zone').order('nom'))) }
+      catch (e) { alert(e.message) }
+    }
+    setChoix({ item, mode: 'autre', q: '', resultats: [] })
+  }
+
+  const chercher = async (q) => {
+    setChoix(c => ({ ...c, q }))
+    const n = normalize(q)
+    if (n.length < 2) { setChoix(c => ({ ...c, resultats: [] })); return }
+    if (choix.item.type === 'client') {
+      setChoix(c => ({ ...c, resultats: pharmacies.filter(p => p.nom_norm.includes(n)).slice(0, 12) }))
+    } else {
+      const { data } = await supabase.from('catalogue_produits').select('designation, designation_norm, laboratoire, prix_cession')
+        .ilike('designation_norm', `%${n}%`).limit(12)
+      const vus = new Set()
+      setChoix(c => ({ ...c, resultats: (data || []).filter(d => !vus.has(d.designation_norm) && vus.add(d.designation_norm)) }))
+    }
+  }
+
+  if (loading) return <p className="text-[#087F5B] font-medium">Chargement…</p>
+
+  if (!items.length) return (
+    <div className={`${card} p-8 text-center`}>
+      <i className="ti ti-circle-check text-3xl text-[#15803D]"></i>
+      <p className="text-sm font-semibold text-[#172B4D] mt-2">Rien à compléter</p>
+      <p className="text-xs text-[#5B6B85] mt-1">Tous les clients et produits des ventes importées sont reconnus.</p>
+    </div>
+  )
+
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-[#5B6B85]">
+        Chaque réponse est mémorisée : les ventes en attente sont rattachées immédiatement, et ce nom sera reconnu seul aux prochains imports, pour toutes les agences.
+      </p>
+      {items.map(it => (
+        <div key={it.id} className={`${card} p-4`}>
+          <div className="flex items-start gap-3">
+            <span className={`w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0 ${it.type === 'client' ? 'bg-[#EDF3FE] text-[#2563EB]' : 'bg-[#FEF6E7] text-[#B45309]'}`}>
+              <i className={`ti ${it.type === 'client' ? 'ti-building-store' : 'ti-pill'}`}></i>
+            </span>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-bold text-[#5B6B85] uppercase tracking-wide">{it.type === 'client' ? 'Client inconnu' : 'Produit inconnu'} · {it.grossistes_ref?.nom}</p>
+              <p className="text-sm font-bold text-[#172B4D] mt-0.5">{it.nom_origine}</p>
+              <p className="text-xs text-[#5B6B85]">{fmt(it.occurrences)} ligne(s) · {fmt(it.quantite)} boîtes en attente</p>
+              {it.suggestion && (
+                <p className="text-sm text-[#172B4D] mt-2">
+                  Suggestion : <b>{it.suggestion}</b> <span className="text-xs text-[#5B6B85]">· ressemblance {Math.round((it.score || 0) * 100)} %</span>
+                </p>
+              )}
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2 mt-3">
+            {it.suggestion && (
+              <button disabled={busy === it.id}
+                onClick={() => it.type === 'client'
+                  ? run(it, 'mt_completer_client', { p_pharmacie: it.suggestion_id })
+                  : run(it, 'mt_completer_produit', { p_catalogue_norm: it.suggestion })}
+                className="bg-[#087F5B] text-white text-sm font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 disabled:opacity-60">
+                <i className="ti ti-check"></i>{it.type === 'client' ? "C'est la même pharmacie" : "C'est le même produit"}
+              </button>
+            )}
+            <button onClick={() => ouvrirAutre(it)} className="bg-[#EDF3FE] text-[#2563EB] text-sm font-semibold px-3 py-2 rounded-xl">
+              {it.type === 'client' ? 'Choisir une autre pharmacie' : 'Choisir un autre produit'}
+            </button>
+            {it.type === 'client' && (
+              <button onClick={() => setChoix({ item: it, mode: 'nouvelle', ville: '', zone: '' })} className="bg-[#F0F2F5] text-[#172B4D] text-sm font-semibold px-3 py-2 rounded-xl">
+                Nouvelle pharmacie
+              </button>
+            )}
+          </div>
+
+          {choix?.item.id === it.id && choix.mode === 'autre' && (
+            <div className="mt-3 border-t border-[#F0F2F5] pt-3">
+              <input autoFocus className={champ} placeholder={it.type === 'client' ? 'Rechercher une pharmacie…' : 'Rechercher dans les catalogues…'}
+                value={choix.q} onChange={e => chercher(e.target.value)} />
+              <div className="mt-2 flex flex-col gap-1">
+                {choix.resultats.map(r => (
+                  <button key={r.id || r.designation_norm}
+                    onClick={() => it.type === 'client'
+                      ? run(it, 'mt_completer_client', { p_pharmacie: r.id })
+                      : run(it, 'mt_completer_produit', { p_catalogue_norm: r.designation_norm })}
+                    className="text-left px-3 py-2 rounded-lg hover:bg-[#F4F7F9] text-sm flex justify-between gap-3">
+                    <span className="text-[#172B4D] truncate">{r.nom || r.designation}</span>
+                    <span className="text-xs text-[#5B6B85] whitespace-nowrap">{it.type === 'client' ? (r.zone || r.ville || '—') : `${r.laboratoire || '—'} · ${fmt(r.prix_cession)} F`}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {choix?.item.id === it.id && choix.mode === 'nouvelle' && (
+            <div className="mt-3 border-t border-[#F0F2F5] pt-3 grid grid-cols-1 md:grid-cols-3 gap-2">
+              <input className={champ} placeholder="Ville" value={choix.ville} onChange={e => setChoix(c => ({ ...c, ville: e.target.value }))} />
+              <input className={champ} placeholder="Zone (ex. COMMUNE 4, SIKASSO)" value={choix.zone} onChange={e => setChoix(c => ({ ...c, zone: e.target.value }))} />
+              <button disabled={busy === it.id}
+                onClick={() => run(it, 'mt_completer_client', { p_nom: it.nom_origine, p_ville: choix.ville, p_zone: choix.zone })}
+                className="bg-[#087F5B] text-white text-sm font-semibold py-2.5 rounded-xl disabled:opacity-60">Créer et rattacher</button>
+            </div>
+          )}
+        </div>
+      ))}
     </div>
   )
 }

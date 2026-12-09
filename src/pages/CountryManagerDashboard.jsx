@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import { supabase } from '../supabase'
 import GestionComptes from './GestionComptes'
+import VentesGrossistes from './VentesGrossistes'
 
 export default function CountryManagerDashboard({ session, profile, agence }) {
   const [page, setPage] = useState('dashboard')
@@ -285,6 +286,7 @@ export default function CountryManagerDashboard({ session, profile, agence }) {
   }
 
   if (page === 'comptes') return <GestionComptes onBack={() => setPage('dashboard')} profile={profile} />
+  if (page === 'ventes') return <VentesGrossistes onBack={() => setPage('dashboard')} profile={profile} />
 
   const ETAPES = [
     { id: 'delegate', label: 'Délégué' },
@@ -313,6 +315,10 @@ export default function CountryManagerDashboard({ session, profile, agence }) {
             <button onClick={fetchAll} title="Actualiser" aria-label="Actualiser"
               className="w-10 h-10 rounded-xl text-[#D7DEEA] hover:bg-white/10 flex items-center justify-center text-xl">
               <i className={`ti ti-refresh ${loadingField ? 'animate-spin' : ''}`}></i>
+            </button>
+            <button onClick={() => setPage('ventes')}
+              className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-sm font-semibold flex items-center gap-2">
+              <i className="ti ti-building-store text-lg"></i><span className="hidden sm:inline">Ventes</span>
             </button>
             <button onClick={() => setPage('comptes')}
               className="h-10 px-3 rounded-xl bg-white/10 hover:bg-white/15 text-white text-sm font-semibold flex items-center gap-2">
