@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
 import { exporterVentes } from './exportVentes'
+import { rpcTout } from './ventesCalculs'
 import { supabase } from '../supabase'
 
 // =============================================================================
@@ -129,7 +130,7 @@ export default function TableauVentes({ profile }) {
   useEffect(() => {
     if (!annee) return
     setLoading(true)
-    supabase.rpc('mt_ventes_agence', { p_debut: `${annee - 1}-12-01`, p_fin: `${annee}-12-31` })
+    rpcTout('mt_ventes_agence', { p_debut: `${annee - 1}-12-01`, p_fin: `${annee}-12-31` })
       .then(({ data, error }) => {
         if (error) { console.error(error); setErreur('Ventes : ' + error.message) } else setErreur('')
         setRows(data || []); setLoading(false)
@@ -217,7 +218,7 @@ export default function TableauVentes({ profile }) {
   const chargerDetail = async () => {
     if (detail) return detail
     setChargeDetail(true)
-    const { data, error } = await supabase.rpc('mt_ventes_detail', { p_debut: `${annee}-01-01`, p_fin: `${annee}-12-31` })
+    const { data, error } = await rpcTout('mt_ventes_detail', { p_debut: `${annee}-01-01`, p_fin: `${annee}-12-31` })
     setChargeDetail(false)
     if (error) { alert('Détail indisponible : ' + error.message); return null }
     setDetail(data || []); return data || []

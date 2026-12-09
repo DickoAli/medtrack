@@ -54,7 +54,7 @@ export default function Notifications({ onBack, profile }) {
     // Toutes les lectures en une fois (au lieu d'une requête par délégué ou par cible)
     const [
       { data: suspectes }, { data: manquees }, { data: objectifs },
-      { data: realiseesMois }, { data: prioriteA }, { data: realisees30j },
+      { data: realiseesMois }, { data: prioriteA }, { data: realisees30j }, { data: moisVentes },
     ] = await Promise.all([
       supabase.from('visites').select('id, confidence_score, delegates(nom, prenom)')
         .eq('agence_id', profile.agence_id).eq('confidence_status', 'suspicious').gte('created_at', il_y_a_24h),
@@ -70,6 +70,8 @@ export default function Notifications({ onBack, profile }) {
         .eq('agence_id', profile.agence_id).eq('is_active', true).eq('priority', 'A'),
       supabase.from('visites').select('healthcare_professional_id')
         .eq('agence_id', profile.agence_id).eq('statut', 'Réalisée').gte('created_at', il_y_a_30j),
+      // Mois de ventes grossistes importés (pour annoncer un bilan annuel complet)
+      supabase.rpc('mt_ventes_mois'),
     ])
 
     const base = { agence_id: profile.agence_id, user_id: profile.id, is_read: false }
@@ -111,6 +113,17 @@ export default function Notifications({ onBack, profile }) {
         title: 'Cible prioritaire sans visite',
         body: `${pro?.prenom || ''} ${pro?.nom || ''} · priorité A · ${p.delegates?.prenom || ''} ${p.delegates?.nom || ''} — aucune visite depuis 30 jours`,
         data: { portfolio_id: p.id, healthcare_professional_id: hpId } })
+    }
+
+    // Bilan annuel : dès que les 12 mois d'une année sont importés
+    const moisParAnnee = {}
+    for (const m of moisVentes || []) (moisParAnnee[m.mois.slice(0, 4)] ||= new Set()).add(m.mois)
+    for (const [annee, set] of Object.entries(moisParAnnee)) {
+      if (set.size < 12) continue
+      rows.push({ ...base, type: 'sync_complete', dedup_key: `bilan_complet:${annee}`,
+        title: `Bilan ${annee} complet`,
+        body: `Les 12 mois de ventes ${annee} sont importés : le bilan annuel est prêt (Ventes grossistes → Bilan).`,
+        data: { bilan_annee: Number(annee) } })
     }
 
     // Un seul envoi ; une alerte déjà existante (lue, non lue ou écartée) est laissée telle quelle

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
 import TableauVentes from './TableauVentes'
+import Bilan from './Bilan'
 
 // =============================================================================
 // Ventes grossistes — Manager et Country Manager
@@ -154,15 +155,15 @@ export default function VentesGrossistes({ onBack, profile }) {
           </button>
           <div>
             <h1 className="text-white font-bold text-base leading-tight">Ventes grossistes</h1>
-            <p className="text-[#9AA9C2] text-[11px] font-bold uppercase tracking-wide">Ventes par zone · {onglet === 'tableau' ? 'tableau de bord' : 'imports'}</p>
+            <p className="text-[#9AA9C2] text-[11px] font-bold uppercase tracking-wide">Ventes par zone · {{ tableau: 'tableau de bord', bilan: 'bilan annuel', imports: 'imports' }[onglet]}</p>
           </div>
         </div>
       </div>
       <div className="bg-white border-b border-[#E1E7EC]">
         <div className="max-w-[1100px] mx-auto px-2 sm:px-6 flex">
-          {[['tableau', 'Tableau de bord', 'ti-chart-bar'], ['imports', 'Imports', 'ti-upload']].map(([id, l, ic]) => (
+          {[['tableau', 'Tableau de bord', 'ti-chart-bar'], ['bilan', 'Bilan', 'ti-report-analytics'], ['imports', 'Imports', 'ti-upload']].map(([id, l, ic]) => (
             <button key={id} onClick={() => setOnglet(id)}
-              className={`px-4 py-3 text-sm font-semibold flex items-center gap-1.5 border-b-2 ${onglet === id ? 'text-[#087F5B] border-[#087F5B]' : 'text-[#5B6B85] border-transparent'}`}>
+              className={`px-3 sm:px-4 py-3 text-sm font-semibold flex items-center gap-1.5 border-b-2 whitespace-nowrap ${onglet === id ? 'text-[#087F5B] border-[#087F5B]' : 'text-[#5B6B85] border-transparent'}`}>
               <i className={`ti ${ic} text-base`}></i>{l}
             </button>
           ))}
@@ -172,6 +173,10 @@ export default function VentesGrossistes({ onBack, profile }) {
       {onglet === 'tableau' ? (
         <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-5 pb-12">
           <TableauVentes profile={profile} key={historique.length + (resultat?.import_id || '')} />
+        </div>
+      ) : onglet === 'bilan' ? (
+        <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-5 pb-12">
+          <Bilan profile={profile} key={historique.length + (resultat?.import_id || '')} />
         </div>
       ) : (
 
