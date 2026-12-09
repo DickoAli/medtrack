@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react'
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
+import VariationsPrix from './VariationsPrix'
 
 // =============================================================================
 // Référentiels des ventes — réservé au Super Admin
@@ -105,6 +106,7 @@ export default function Referentiels({ onBack, profile }) {
   const TABS = [
     { id: 'pharmacies', label: 'Pharmacies', icon: 'ti-building-store' },
     { id: 'catalogues', label: 'Catalogues', icon: 'ti-list-details' },
+    { id: 'prix', label: 'Variations de prix', icon: 'ti-arrows-up-down' },
     { id: 'completer', label: 'À compléter', icon: 'ti-checklist' },
   ]
   const [aFaire, setAFaire] = useState(0)
@@ -126,10 +128,10 @@ export default function Referentiels({ onBack, profile }) {
         </div>
       </div>
       <div className="bg-white border-b border-[#E1E7EC]">
-        <div className="max-w-[1180px] mx-auto px-2 sm:px-6 flex">
+        <div className="max-w-[1180px] mx-auto px-2 sm:px-6 flex overflow-x-auto">
           {TABS.map(t => (
             <button key={t.id} onClick={() => setTab(t.id)}
-              className={`px-4 py-3 text-sm font-semibold flex items-center gap-1.5 border-b-2 ${tab === t.id ? 'text-[#087F5B] border-[#087F5B]' : 'text-[#5B6B85] border-transparent'}`}>
+              className={`px-3 sm:px-4 py-3 text-sm font-semibold flex items-center gap-1.5 border-b-2 whitespace-nowrap ${tab === t.id ? 'text-[#087F5B] border-[#087F5B]' : 'text-[#5B6B85] border-transparent'}`}>
               <i className={`ti ${t.icon} text-base`}></i>{t.label}
               {t.id === 'completer' && aFaire > 0 && <span className="ml-1 text-[10px] font-bold px-1.5 rounded-full bg-[#DC2626] text-white">{aFaire}</span>}
             </button>
@@ -139,6 +141,7 @@ export default function Referentiels({ onBack, profile }) {
       <div className="max-w-[1180px] mx-auto px-4 sm:px-6 py-5 pb-12">
         {tab === 'pharmacies' && <Pharmacies />}
         {tab === 'catalogues' && <Catalogues profile={profile} />}
+        {tab === 'prix' && <VariationsPrix />}
         {tab === 'completer' && <ACompleter onChange={setAFaire} />}
       </div>
     </div>
