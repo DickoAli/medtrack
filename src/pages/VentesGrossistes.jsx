@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react'
 import * as XLSX from 'xlsx'
 import { supabase } from '../supabase'
+import TableauVentes from './TableauVentes'
 
 // =============================================================================
 // Ventes grossistes — Manager et Country Manager
@@ -89,6 +90,7 @@ export default function VentesGrossistes({ onBack, profile }) {
   const [preview, setPreview] = useState(null)
   const [busy, setBusy] = useState(false)
   const [resultat, setResultat] = useState(null)
+  const [onglet, setOnglet] = useState('tableau')
 
   const load = async () => {
     const [{ data: g }, { data: h, error }] = await Promise.all([
@@ -152,10 +154,26 @@ export default function VentesGrossistes({ onBack, profile }) {
           </button>
           <div>
             <h1 className="text-white font-bold text-base leading-tight">Ventes grossistes</h1>
-            <p className="text-[#9AA9C2] text-[11px] font-bold uppercase tracking-wide">Import de l'export extranet</p>
+            <p className="text-[#9AA9C2] text-[11px] font-bold uppercase tracking-wide">Ventes par zone · {onglet === 'tableau' ? 'tableau de bord' : 'imports'}</p>
           </div>
         </div>
       </div>
+      <div className="bg-white border-b border-[#E1E7EC]">
+        <div className="max-w-[1100px] mx-auto px-2 sm:px-6 flex">
+          {[['tableau', 'Tableau de bord', 'ti-chart-bar'], ['imports', 'Imports', 'ti-upload']].map(([id, l, ic]) => (
+            <button key={id} onClick={() => setOnglet(id)}
+              className={`px-4 py-3 text-sm font-semibold flex items-center gap-1.5 border-b-2 ${onglet === id ? 'text-[#087F5B] border-[#087F5B]' : 'text-[#5B6B85] border-transparent'}`}>
+              <i className={`ti ${ic} text-base`}></i>{l}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {onglet === 'tableau' ? (
+        <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-5 pb-12">
+          <TableauVentes profile={profile} key={historique.length + (resultat?.import_id || '')} />
+        </div>
+      ) : (
 
       <div className="max-w-[1100px] mx-auto px-4 sm:px-6 py-5 flex flex-col gap-5 pb-12">
         {resultat && (
@@ -257,6 +275,7 @@ export default function VentesGrossistes({ onBack, profile }) {
           )}
         </div>
       </div>
+      )}
     </div>
   )
 }
