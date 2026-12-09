@@ -13,6 +13,7 @@ import {
 import Extranet from './Extranet'
 import VisiteDetail from './VisiteDetail'
 import ProfilDelegue from './ProfilDelegue'
+import MesVentes, { CarteVentes } from './MesVentes'
 
 // Les icônes (classes "ti ti-...") viennent du paquet @tabler/icons-webfont,
 // importé une fois pour toute l'application dans src/main.jsx.
@@ -501,6 +502,7 @@ export default function DelegueApp({ session, profile }) {
   }
 
   if (page === 'extranet' && extranetAccess) return <Extranet profile={profile} onBack={() => setPage('plus')} />
+  if (page === 'ventes') return <MesVentes onBack={() => setPage('accueil')} />
 
   const NAV = [
     { id: 'accueil', icon: 'ti-home', label: 'Accueil' },
@@ -656,6 +658,8 @@ export default function DelegueApp({ session, profile }) {
               </div>
             </div>
           </div>
+
+          <CarteVentes onOpen={() => setPage('ventes')} />
 
           {todayVisites.length > 0 && (
             <div>
@@ -923,6 +927,7 @@ export default function DelegueApp({ session, profile }) {
           <div className="bg-white rounded-2xl border border-[#E1E7EC] divide-y divide-[#F0F2F5] overflow-hidden">
             {[
               { id: 'historique', icon: 'ti-history', label: 'Historique de mes visites', info: `${visites.length} visite${visites.length > 1 ? 's' : ''}`, tone: 'bg-[#EAF6F1] text-[#087F5B]' },
+              { id: 'ventes', icon: 'ti-building-store', label: 'Ventes de ma zone', info: 'Boîtes, produits et pharmacies', tone: 'bg-[#EAF6F1] text-[#087F5B]' },
               { id: 'supports', icon: 'ti-books', label: 'Supports de présentation', info: `${supports.length} disponible${supports.length > 1 ? 's' : ''}`, tone: 'bg-[#FEF6E7] text-[#B45309]' },
               ...(extranetAccess ? [{ id: 'extranet', icon: 'ti-world', label: 'Extranet', info: 'Documents partagés', tone: 'bg-[#EDF3FE] text-[#2563EB]' }] : []),
               { id: '_profil', icon: 'ti-user-circle', label: 'Mon profil', info: 'Informations du compte', tone: 'bg-[#F3EEFF] text-[#7C3AED]' },

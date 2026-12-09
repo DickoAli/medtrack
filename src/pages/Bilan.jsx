@@ -2,6 +2,7 @@ import { useState, useEffect, useMemo } from 'react'
 import { supabase } from '../supabase'
 import { NOMS_MOIS, MOIS_COURT, fmt, fmtF, rpcTout, trierZones, construireTcd, grouper } from './ventesCalculs'
 import { exporterBilan } from './exportVentes'
+import { exporterBilanPdf } from './bilanPdf'
 
 // Bilan annuel des ventes grossistes.
 // L'extranet ne donne que 6 mois par export : chaque import ajoute ses mois (et remplace
@@ -182,9 +183,9 @@ export default function Bilan({ profile }) {
     }
   }, [annee, labo, metrique, lignes, pharmas, moisDispo, agenceNom])
 
-  const exporter = async () => {
-    setExportEnCours(true)
-    try { await exporterBilan(b) } catch (e) { alert("L'export a échoué : " + e.message) }
+  const exporter = async (format) => {
+    setExportEnCours(format)
+    try { await (format === 'pdf' ? exporterBilanPdf(b) : exporterBilan(b)) } catch (e) { alert("L'export a échoué : " + e.message) }
     setExportEnCours(false)
   }
 
@@ -226,11 +227,15 @@ export default function Bilan({ profile }) {
               className={`px-3 py-1.5 rounded-lg text-sm font-semibold ${metrique === k ? 'bg-[#087F5B] text-white' : 'text-[#5B6B85]'}`}>{l}</button>
           ))}
         </div>
-        <button onClick={exporter} disabled={!b.nbMois || exportEnCours}
-          className="ml-auto bg-[#172B4D] text-white text-sm font-semibold px-3 py-2.5 rounded-xl flex items-center gap-1.5 disabled:opacity-60">
-          <i className={`ti ${exportEnCours ? 'ti-loader-2 animate-spin' : 'ti-file-spreadsheet'}`}></i>
-          <span>{labo ? `Bilan ${labo}` : 'Exporter le bilan'}</span>
-        </button>
+        <div className="ml-auto flex gap-2">
+          {[['pdf', 'PDF', 'ti-file-type-pdf', 'bg-[#B42318]'], ['xlsx', 'Excel', 'ti-file-spreadsheet', 'bg-[#172B4D]']].map(([f, l, ic, bg]) => (
+            <button key={f} onClick={() => exporter(f)} disabled={!b.nbMois || !!exportEnCours}
+              className={`${bg} text-white text-sm font-semibold px-3 py-2.5 rounded-xl flex items-center gap-1.5 disabled:opacity-60`}>
+              <i className={`ti ${exportEnCours === f ? 'ti-loader-2 animate-spin' : ic}`}></i>
+              <span>{l}{labo ? ` ${labo}` : ''}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* Statut du bilan */}
