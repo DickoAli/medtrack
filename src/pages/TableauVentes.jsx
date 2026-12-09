@@ -109,14 +109,17 @@ export default function TableauVentes({ profile }) {
   const [labo, setLabo] = useState('')
   const [ouverts, setOuverts] = useState({})
   const [loading, setLoading] = useState(true)
+  const [erreur, setErreur] = useState('')
 
   useEffect(() => {
     supabase.rpc('mt_ventes_mois').then(({ data, error }) => {
-      if (error) console.error(error)
+      if (error) { console.error(error); setErreur('Mois disponibles : ' + error.message) }
       const d = data || []
       setMoisDispo(d)
       if (d.length) {
-        const dernier = d.at(-1).mois
+        // Dernier mois « complet » : on écarte un mois presque vide (export fait en début de mois)
+        const moyenne = d.reduce((s, m) => s + Math.max(0, Number(m.quantite)), 0) / d.length
+        const dernier = ([...d].reverse().find(m => Number(m.quantite) >= moyenne * 0.1) || d.at(-1)).mois
         setAnnee(Number(dernier.slice(0, 4))); setMois(dernier)
       } else setLoading(false)
     })
@@ -127,7 +130,10 @@ export default function TableauVentes({ profile }) {
     if (!annee) return
     setLoading(true)
     supabase.rpc('mt_ventes_agence', { p_debut: `${annee - 1}-12-01`, p_fin: `${annee}-12-31` })
-      .then(({ data, error }) => { if (error) console.error(error); setRows(data || []); setLoading(false) })
+      .then(({ data, error }) => {
+        if (error) { console.error(error); setErreur('Ventes : ' + error.message) } else setErreur('')
+        setRows(data || []); setLoading(false)
+      })
   }, [annee])
 
   const v = (r) => (metrique === 'qte' ? Number(r.quantite) : Number(r.valeur))
@@ -261,6 +267,11 @@ export default function TableauVentes({ profile }) {
 
   return (
     <div className="flex flex-col gap-5">
+      {erreur && (
+        <div className="bg-[#FDECEC] border border-[#F5C2C2] text-[#B42318] text-sm rounded-xl p-3 flex gap-2">
+          <i className="ti ti-alert-triangle text-lg"></i><span>Le tableau n'a pas pu être chargé. {erreur}</span>
+        </div>
+      )}
       {/* Filtres */}
       <div className="flex flex-wrap items-center gap-2">
         <select value={annee || ''} onChange={e => { const a = Number(e.target.value); setAnnee(a); setMois('annee') }}
