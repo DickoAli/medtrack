@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, Fragment } from 'react'
-import * as XLSX from 'xlsx'
+import { exporterVentes } from './exportVentes'
 import { supabase } from '../supabase'
 
 // =============================================================================
@@ -228,37 +228,26 @@ export default function TableauVentes({ profile }) {
       .sort((a, b) => (metrique === 'qte' ? b.quantite - a.quantite : b.valeur - a.valeur))
   }, [detailPeriode, rech, zoneDetail, metrique])
 
-  // Export provisoire : synthèse (quantité et valeur côte à côte) + détail par pharmacie
+  // Export Excel mis en forme : synthèse par ville, par pharmacie, classements, évolution.
+  // Si un labo est choisi, le fichier ne contient que ce labo (prêt à lui être envoyé).
+  const [agenceNom, setAgenceNom] = useState('')
+  useEffect(() => {
+    if (!profile?.agence_id) return
+    supabase.from('agences').select('nom').eq('id', profile.agence_id)
+      .then(({ data }) => setAgenceNom((Array.isArray(data) ? data[0] : data)?.nom || ''))
+  }, [profile?.agence_id])
+  const [exportEnCours, setExportEnCours] = useState(false)
   const exporter = async () => {
     const det = await chargerDetail()
-    const zones = tcd.zones
-    const titre = [[`Ventes ${labo || 'tous laboratoires'} — ${periodeLib}`], []]
-    const entete1 = ['Laboratoire / Produit', ...zones.flatMap(z => [z, '']), 'TOTAL', '']
-    const entete2 = ['', ...zones.flatMap(() => ['Qté', 'Valeur (F)']), 'Qté', 'Valeur (F)']
-    const ligne = (nom, o) => [nom, ...zones.flatMap(z => [o.zones[z]?.q || 0, Math.round(o.zones[z]?.v || 0)]), o.q, Math.round(o.v)]
-    const data = [...titre, entete1, entete2]
-    tcd.labs.forEach(([l, L]) => {
-      data.push(ligne(l, L))
-      Object.entries(L.produits).sort((a, b) => b[1].q - a[1].q).forEach(([p, P]) => data.push(ligne('   ' + p, P)))
-    })
-    data.push(ligne('TOTAL GÉNÉRAL', tcd.total))
-    const ws = XLSX.utils.aoa_to_sheet(data)
-    ws['!merges'] = zones.map((_, i) => ({ s: { r: 2, c: 1 + i * 2 }, e: { r: 2, c: 2 + i * 2 } }))
-      .concat([{ s: { r: 2, c: 1 + zones.length * 2 }, e: { r: 2, c: 2 + zones.length * 2 } }])
-    ws['!cols'] = [{ wch: 46 }, ...zones.flatMap(() => [{ wch: 8 }, { wch: 12 }]), { wch: 9 }, { wch: 13 }]
-    const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, 'Synthèse par ville')
-    if (det) {
-      const lignes = det.filter(r => filtre(r) && dansPeriode(r, mois))
-        .sort((a, b) => a.laboratoire.localeCompare(b.laboratoire) || a.produit.localeCompare(b.produit) || b.quantite - a.quantite)
-        .map(r => ({ Mois: r.mois, Laboratoire: r.laboratoire, Produit: r.produit, Pharmacie: r.pharmacie, Ville: r.ville, Zone: r.zone,
-          'Quantité': Number(r.quantite), 'Prix de cession (F)': Number(r.prix_cession) || null, 'Valeur (F)': Math.round(Number(r.valeur)) }))
-      const wd = XLSX.utils.json_to_sheet(lignes)
-      wd['!cols'] = [{ wch: 9 }, { wch: 22 }, { wch: 40 }, { wch: 32 }, { wch: 16 }, { wch: 14 }, { wch: 9 }, { wch: 12 }, { wch: 13 }]
-      wd['!autofilter'] = { ref: `A1:I${lignes.length + 1}` }
-      XLSX.utils.book_append_sheet(wb, wd, 'Par pharmacie')
-    }
-    XLSX.writeFile(wb, `Ventes_${(labo || 'agence').replace(/\s+/g, '_')}_${mois === 'annee' ? annee : mois}.xlsx`)
+    setExportEnCours(true)
+    try {
+      await exporterVentes({
+        agence: agenceNom, labo, periodeLib, mois, annee, metrique, courant, precedent, tcd,
+        rowsAnnee: rows.filter(r => filtre(r) && r.mois.startsWith(String(annee))),
+        detail: det ? det.filter(r => filtre(r) && dansPeriode(r, mois)) : null,
+      })
+    } catch (e) { alert("L'export a échoué : " + e.message) }
+    setExportEnCours(false)
   }
 
   if (moisDispo && !moisDispo.length) return (
@@ -358,9 +347,9 @@ export default function TableauVentes({ profile }) {
             <p className="text-sm font-bold text-[#172B4D]">Ventes par ville · labo et produit</p>
             <p className="text-xs text-[#5B6B85]">{periodeLib} · quantité et valeur au prix de cession · touchez un labo pour voir ses produits</p>
           </div>
-          <button onClick={exporter} disabled={!courant.length || chargeDetail}
+          <button onClick={exporter} disabled={!courant.length || chargeDetail || exportEnCours}
             className="bg-[#172B4D] text-white text-sm font-semibold px-3 py-2 rounded-xl flex items-center gap-1.5 flex-shrink-0 disabled:opacity-60">
-            <i className={`ti ${chargeDetail ? 'ti-loader-2 animate-spin' : 'ti-file-spreadsheet'}`}></i><span className="hidden sm:inline">Export Excel</span>
+            <i className={`ti ${chargeDetail || exportEnCours ? 'ti-loader-2 animate-spin' : 'ti-file-spreadsheet'}`}></i><span className="hidden sm:inline">{labo ? `Export ${labo}` : 'Export Excel'}</span>
           </button>
         </div>
         <div className="overflow-x-auto">
