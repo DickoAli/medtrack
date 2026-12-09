@@ -4,7 +4,8 @@
 const VERT = 'FF087F5B', MARINE = 'FF172B4D', VERT_CLAIR = 'FFE6F4EE', GRIS = 'FFF4F6F8', BORD = 'FFD5DCE3'
 const NOMS_MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre']
 const COURT = ['Janv.', 'Févr.', 'Mars', 'Avr.', 'Mai', 'Juin', 'Juil.', 'Août', 'Sept.', 'Oct.', 'Nov.', 'Déc.']
-const NB = '#,##0;-#,##0;"-"'
+// Nombres entiers séparés par des espaces (13 181 539), quel que soit le réglage régional d'Excel
+const NB = '[>=1000000]#" "###" "##0;[>=1000]#" "##0;0'
 const PCT = '0%;-0%;"-"'
 const F = { name: 'Arial', size: 10 }
 
@@ -66,7 +67,7 @@ export async function exporterVentes(o) {
     })
     for (let c = 1; c <= larg; c++) { styleEntete(r1.getCell(c)); styleEntete(r2.getCell(c)) }
     r1.height = 30
-    const vals = (nom, x) => [nom, ...zones.flatMap(z => [x.zones[z]?.q || 0, Math.round(x.zones[z]?.v || 0)]), x.q, Math.round(x.v)]
+    const vals = (nom, x) => [nom, ...zones.flatMap(z => [x.zones[z]?.q || null, Math.round(x.zones[z]?.v || 0) || null]), x.q, Math.round(x.v)]
     tcd.labs.forEach(([l, L]) => {
       styleLigne(ws.addRow(vals(l, L)), { gras: true, fond: VERT_CLAIR })
       Object.entries(L.produits).sort((a, b) => b[1].q - a[1].q).forEach(([p, P]) => {
@@ -90,7 +91,7 @@ export async function exporterVentes(o) {
     const lignes = [...detail].sort((a, b) => a.laboratoire.localeCompare(b.laboratoire) || a.produit.localeCompare(b.produit) || b.quantite - a.quantite)
     lignes.forEach(r => {
       const row = ws.addRow([`${COURT[Number(r.mois.slice(5)) - 1]} ${r.mois.slice(0, 4)}`, r.laboratoire, r.produit, r.pharmacie, r.ville || '', r.zone,
-        Number(r.quantite), r.prix_cession == null ? null : Number(r.prix_cession), Math.round(Number(r.valeur))])
+        Number(r.quantite), r.prix_cession == null ? null : Math.round(Number(r.prix_cession)), Math.round(Number(r.valeur))])
       row.font = F
       ;[7, 8, 9].forEach(c => { row.getCell(c).numFmt = NB })
     })
@@ -176,7 +177,7 @@ export async function exporterVentes(o) {
         .sort((a, b) => b[1].reduce((s, x) => s + x, 0) - a[1].reduce((s, x) => s + x, 0))
       lignes.forEach(([n, vs], i) => {
         const row = ws.getRow(r++); row.getCell(1).value = n
-        vs.forEach((v, j) => { row.getCell(j + 2).value = v })
+        vs.forEach((v, j) => { row.getCell(j + 2).value = v || null })
         row.getCell(larg).value = vs.reduce((s, x) => s + x, 0)
         styleLigne(row, { fond: i % 2 ? GRIS : null }); row.getCell(larg).font = { ...F, bold: true }
       })

@@ -12,12 +12,9 @@ const NOMS_MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juill
 const COURTS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.']
 const libMois = (m) => { const [y, mm] = m.split('-'); return `${NOMS_MOIS[Number(mm) - 1]} ${y}` }
 const moisPrecedent = (m) => { const [y, mm] = m.split('-').map(Number); return mm === 1 ? `${y - 1}-12` : `${y}-${String(mm - 1).padStart(2, '0')}` }
-const fmt = (n) => Math.round(Number(n) || 0).toLocaleString('fr-FR')
-const fmtF = (n) => {
-  const v = Number(n) || 0
-  if (Math.abs(v) >= 1e6) return `${(v / 1e6).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} M F`
-  return `${fmt(v)} F`
-}
+const fmt = (n) => Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+// Montants toujours en nombre entier, séparés par des espaces : 13 181 539 F
+const fmtF = (n) => `${fmt(n)} F`
 const pct = (a, b) => (b > 0 ? Math.round(((a - b) / b) * 100) : null)
 
 // Communes de Bamako d'abord, puis Bamako, puis les autres zones par ordre alphabétique
@@ -49,7 +46,7 @@ function Kpi({ label, value, evo, icon, tone }) {
         <p className="text-sm text-[#5B6B85] font-semibold">{label}</p>
         <span className={`w-8 h-8 rounded-lg flex items-center justify-center text-[17px] ${tone}`}><i className={`ti ${icon}`}></i></span>
       </div>
-      <p className="text-[26px] font-extrabold text-[#172B4D] leading-tight mt-1.5">{value}</p>
+      <p className={`${String(value).length > 9 ? 'text-[18px] sm:text-[24px]' : 'text-[26px]'} font-extrabold text-[#172B4D] leading-tight mt-1.5 whitespace-nowrap`}>{value}</p>
       <div className="mt-1 min-h-4 leading-tight">{evo !== undefined && <><Evolution v={evo} /> {evo !== null && <span className="text-xs text-[#5B6B85]">vs mois préc.</span>}</>}</div>
     </div>
   )
